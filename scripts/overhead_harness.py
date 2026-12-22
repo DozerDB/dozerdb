@@ -1,14 +1,17 @@
-"""The overhead harness: measure the throughput cost of a DozerDB module on a packaged server.
+"""The overhead harness: measure the throughput and latency cost of a DozerDB module or setting on a packaged server.
 
 The metrics overhead script (metrics-overhead.py) and the query-log overhead script import this module and add
 only what they measure: the configurations of their module, what each one sets, and what they observe per round.
 The harness runs the rest: fresh packaged servers per round through the smoke helper, the fixed read and write
-workload over the HTTP Query API, the configurations in alternating blocks (A B, B A, A B, ...; with three:
+workload over the HTTP Query API (or Bolt, through the Node driver of scripts/overhead-bolt-worker.mjs), the
+configurations in alternating blocks (A B, B A, A B, ...; with three:
 A B C, C B A, ...) or side by side with --duet (duet benchmarking: interference reaches every configuration
-alike), the statistics (per-block paired ratios and unpaired means, each with a 95 % confidence interval), the
-optional JFR recording of every measured window, and the report. Standard library only.
+alike), the statistics (per-block paired ratios and unpaired means, each with a 95 % confidence interval, for the
+throughput and for the median and 99th percentile latency of a request), the optional JFR recording of every
+measured window, and the report. Standard library only.
 """
 import argparse
+import collections
 import http.client
 import json
 import math
@@ -62,6 +65,9 @@ OPERATIONS = [
     ('write', 5, 'CREATE (:Event {person: $id, seq: $seq})'),
 ]
 WEIGHTS = sum(weight for _, weight, _ in OPERATIONS)
+# Latencies are counted in buckets of 10 microseconds: (bucket, count) pairs merge across clients exactly.
+LATENCY_BUCKETS_PER_MS = 100
+BOLT_WORKER = Path(__file__).resolve().with_name('overhead-bolt-worker.mjs')
 
 
 
@@ -79,6 +85,8 @@ class Experiment:
     configurations = {}
     baseline = 'off'
     prefix = ''
+    # The workload: (kind, weight, statement) with kind read or write; an experiment may measure another.
+    operations = OPERATIONS
 
     def settings(self, configuration):
         """The neo4j.conf settings of the configuration's server, beside the common memory settings."""
@@ -204,10 +212,10 @@ def interval(low, high):
 
 # ---------------------------------------------------------------- workload
 
-def pick(rng):
+def pick(rng, operations=OPERATIONS):
     """The next operation of a worker's deterministic sequence: (kind, statement, parameters)."""
-    roll = rng.randrange(WEIGHTS)
-    for kind, weight, statement in OPERATIONS:
+    roll = rng.randrange(sum(weight for _, weight, _ in operations))
+    for kind, weight, statement in operations:
         if roll < weight:
             return kind, statement, {'id': rng.randrange(PEOPLE), 'seq': rng.randrange(1 << 30)}
         roll -= weight
@@ -221,14 +229,45 @@ def request_body(api, statement, parameters):
     return {'statements': [{'statement': statement, 'parameters': parameters}]}
 
 
-def worker(tag, url, api, authorization, seed, start, warm_end, end, queue):
-    """One client: a keep-alive connection running the deterministic operation sequence until end."""
+def percentile(histogram, fraction):
+    """The latency in milliseconds below which the given fraction of the requests of a histogram fall (nearest
+    rank), or None for an empty histogram. The histogram maps a bucket (LATENCY_BUCKETS_PER_MS per millisecond) to
+    its count."""
+    total = sum(histogram.values())
+    if not total:
+        return None
+    rank = max(1, math.ceil(fraction * total))
+    seen = 0
+    for bucket in sorted(histogram):
+        seen += histogram[bucket]
+        if seen >= rank:
+            return bucket / LATENCY_BUCKETS_PER_MS
+    raise AssertionError('rank beyond the histogram')
+
+
+def bucket(seconds):
+    """The histogram bucket of a latency given in seconds."""
+    return round(seconds * 1000 * LATENCY_BUCKETS_PER_MS)
+
+
+def epoch(instant):
+    """A time.monotonic() instant as Unix time in milliseconds, for a worker process that is not Python."""
+    return (time.time() + instant - time.monotonic()) * 1000
+
+
+def worker(tag, url, api, authorization, seed, start, warm_end, end, queue, operations=OPERATIONS):
+    """One client: a keep-alive connection running the deterministic operation sequence until end, counting the
+    requests that complete in the measured window and their latencies."""
+    if api == 'bolt':
+        queue.put(bolt_worker(tag, url, seed, start, warm_end, end, operations))
+        return
     rng = random.Random(seed)
     host, port = url.removeprefix('http://').split(':')
     connection = http.client.HTTPConnection(host, int(port), timeout=30)
     path = '/db/neo4j/query/v2' if api == 'query' else '/db/neo4j/tx/commit'
     headers = {'Content-Type': 'application/json', 'Accept': 'application/json', 'Authorization': authorization}
     counts = {'read': 0, 'write': 0, 'errors': 0, 'late': 0}
+    latency = collections.Counter()
     middle = warm_end + (end - warm_end) / 2
     first_error = None
     while time.monotonic() < start:
@@ -237,7 +276,7 @@ def worker(tag, url, api, authorization, seed, start, warm_end, end, queue):
         now = time.monotonic()
         if now >= end:
             break
-        kind, statement, parameters = pick(rng)
+        kind, statement, parameters = pick(rng, operations)
         try:
             connection.request('POST', path, json.dumps(request_body(api, statement, parameters)), headers)
             response = connection.getresponse()
@@ -246,25 +285,45 @@ def worker(tag, url, api, authorization, seed, start, warm_end, end, queue):
         except (OSError, http.client.HTTPException, ValueError) as exc:
             connection.close()
             ok, body = False, str(exc).encode()
-        if time.monotonic() <= end and now >= warm_end:
+        done = time.monotonic()
+        if done <= end and now >= warm_end:
             if ok:
                 counts[kind] += 1
                 counts['late'] += now >= middle
+                latency[bucket(done - now)] += 1
             else:
                 counts['errors'] += 1
         if not ok and first_error is None:
             first_error = body[:300].decode(errors='replace')
     connection.close()
-    queue.put((tag, counts, first_error))
+    queue.put((tag, counts, first_error, dict(latency)))
+
+
+def bolt_worker(tag, url, seed, start, warm_end, end, operations):
+    """One Bolt client: scripts/overhead-bolt-worker.mjs runs the operation sequence over one connection of the
+    Neo4j JavaScript driver (logged in once, one auto-commit transaction per operation) and prints what it counted.
+    Its sequence comes from its own seeded generator, the same in every round."""
+    config = {'url': url, 'user': 'neo4j', 'password': smoke.PASSWORD, 'seed': seed, 'people': PEOPLE,
+              'start': epoch(start), 'warmEnd': epoch(warm_end), 'end': epoch(end), 'operations': operations,
+              'bucketsPerMs': LATENCY_BUCKETS_PER_MS}
+    completed = subprocess.run(['node', str(BOLT_WORKER), json.dumps(config)], capture_output=True, text=True,
+                               timeout=end - time.monotonic() + 120)  # not a wait limit: the window plus a margin
+    if completed.returncode != 0:
+        return tag, {'read': 0, 'write': 0, 'errors': 1, 'late': 0}, completed.stderr[-300:], {}
+    output = json.loads(completed.stdout.strip().splitlines()[-1])
+    counts = {key: output[key] for key in ('read', 'write', 'errors', 'late')}
+    return tag, counts, output.get('firstError'), {int(key): value for key, value in output['latency'].items()}
 
 
 # ---------------------------------------------------------------- report
 
 def format_round(index, total, result, experiment):
     described = experiment.describe(result)
+    latency = (f"p50 {result['latency_p50']:.2f} ms, p99 {result['latency_p99']:.2f} ms, "
+               if result.get('latency_p50') is not None else '')
     return (f"ROUND {index}/{total} {result['configuration']:<8} {result['throughput']:9.1f} ops/s "
             f"(reads {result['reads'] / result['duration']:.1f}/s, writes {result['writes'] / result['duration']:.1f}/s, "
-            f"halves {halves(result)}, "
+            f"halves {halves(result)}, {latency}"
             f"errors {result['errors']}, " + (f'{described}, ' if described else '')
             + f"load {result['load_before']:.1f}->{result['load_after']:.1f}"
             + (f", scrapes {result['scrapes']}" if result.get('scrapes') is not None else '') + ')'
@@ -281,15 +340,23 @@ def halves(result):
 def format_summary(results, experiment):
     """The summary lines: per configuration, per comparison against the baseline with the experiment's verdict, the
     profiles merged over the rounds, and the experiment's RESULT line last."""
-    by_config = {}
+    by_config, latencies = {}, {}
     for result in results:
         by_config.setdefault(result['configuration'], {})[result['block']] = result['throughput']
+        if result.get('latency_p50') is not None:
+            latencies.setdefault(result['configuration'], {})[result['block']] = (result['latency_p50'],
+                                                                                   result['latency_p99'])
     lines = []
     for name, rounds in by_config.items():
         s = summarize([rounds[b] for b in sorted(rounds)])
         values = ' '.join(f'{rounds[b]:.1f}' for b in sorted(rounds))
-        lines.append(f"CONFIG {name:<8} mean {s['mean']:.1f} ops/s, stdev {s['stdev']:.1f} ({s['cv_percent']:.2f} %), "
-                     f"range {s['min']:.1f}..{s['max']:.1f}, rounds {values}")
+        line = (f"CONFIG {name:<8} mean {s['mean']:.1f} ops/s, stdev {s['stdev']:.1f} ({s['cv_percent']:.2f} %), "
+                f"range {s['min']:.1f}..{s['max']:.1f}, rounds {values}")
+        if name in latencies:
+            own = latencies[name]
+            line += (f", latency p50 {statistics.fmean(p50 for p50, _ in own.values()):.2f} ms, "
+                     f"p99 {statistics.fmean(p99 for _, p99 in own.values()):.2f} ms (means of the rounds)")
+        lines.append(line)
     base = by_config.get(experiment.baseline)
     result_lines = []
     for name, rounds in by_config.items():
@@ -300,6 +367,9 @@ def format_summary(results, experiment):
         um, ulow, uhigh = unpaired_delta(list(base.values()), list(rounds.values()))
         lines.append(f'DELTA {name} vs {experiment.baseline}: {pm:+.2f} % throughput, paired 95 % CI '
                      f'{interval(plow, phigh)}; means {um:+.2f} %, unpaired 95 % CI {interval(ulow, uhigh)}')
+        line = latency_delta(name, experiment.baseline, latencies)
+        if line:
+            lines.append(line)
         line = experiment.judge(name, plow, phigh)
         if line:
             (result_lines if line.startswith('RESULT') else lines).append(line)
@@ -310,6 +380,23 @@ def format_summary(results, experiment):
     for name, shares in profiles.items():
         lines.append(experiment.describe_profile(f'{name} (all rounds)', experiment.merge_profiles(shares)))
     return lines + result_lines
+
+
+def latency_delta(name, baseline, latencies):
+    """The LATENCY line of a configuration against the baseline: the change of the median and the 99th percentile
+    latency in percent (positive is slower), each from per-block ratios with a paired 95 % interval; None without
+    latencies of both."""
+    if name not in latencies or baseline not in latencies:
+        return None
+    blocks = sorted(set(latencies[name]) & set(latencies[baseline]))
+    if not blocks:
+        return None
+    parts = []
+    for index, label in ((0, 'p50'), (1, 'p99')):
+        mean, low, high = paired_delta([latencies[baseline][b][index] for b in blocks],
+                                       [latencies[name][b][index] for b in blocks])
+        parts.append(f'{label} {mean:+.2f} %, paired 95 % CI {interval(low, high)}')
+    return f'LATENCY {name} vs {baseline}: ' + '; '.join(parts)
 
 
 # ---------------------------------------------------------------- rounds
@@ -368,11 +455,13 @@ def measure(block, servers, args, experiment):
     """
     ctx = multiprocessing.get_context('spawn')
     queue = ctx.Queue()
-    start = time.monotonic() + 2.0
+    # Node workers take longer to start than Python ones; every client starts at the same instant.
+    start = time.monotonic() + (10.0 if args.api == 'bolt' else 2.0)
     warm_end = start + args.warmup
     end = warm_end + args.duration
-    processes = [ctx.Process(target=worker, args=(tag, server.url, args.api, smoke.AUTH, args.seed * 1000 + i,
-                                                  start, warm_end, end, queue))
+    processes = [ctx.Process(target=worker, args=(tag, endpoint(server, args.api), args.api, smoke.AUTH,
+                                                  args.seed * 1000 + i, start, warm_end, end, queue,
+                                                  experiment.operations))
                  for tag, (_, server) in enumerate(servers) for i in range(args.clients)]
     for process in processes:
         process.start()
@@ -391,11 +480,13 @@ def measure(block, servers, args, experiment):
             scrapers[-1].start()
     load_before = os.getloadavg()[0]
     totals = [{'read': 0, 'write': 0, 'errors': 0, 'late': 0} for _ in servers]
+    histograms = [collections.Counter() for _ in servers]
     errors = [[] for _ in servers]
     for _ in processes:
-        tag, counts, first_error = queue.get(timeout=args.warmup + args.duration + 120)
+        tag, counts, first_error, latency = queue.get(timeout=args.warmup + args.duration + 120)
         for key in totals[tag]:
             totals[tag][key] += counts[key]
+        histograms[tag].update(latency)
         if first_error:
             errors[tag].append(first_error)
     for process in processes:
@@ -415,10 +506,17 @@ def measure(block, servers, args, experiment):
             'block': block, 'configuration': configuration,
             'throughput': (total['read'] + total['write']) / args.duration,
             'reads': total['read'], 'writes': total['write'], 'errors': total['errors'], 'second_half': total['late'],
-            'duration': args.duration, **observed, 'load_before': load_before, 'load_after': load_after,
+            'duration': args.duration, 'latency_p50': percentile(histograms[tag], 0.50),
+            'latency_p95': percentile(histograms[tag], 0.95), 'latency_p99': percentile(histograms[tag], 0.99),
+            **observed, 'load_before': load_before, 'load_after': load_after,
             'scrapes': scrapes[tag]['ok'] if tag in scrapes else None,
             'scrape_failures': scrapes[tag]['failed'] if tag in scrapes else None, 'profile': profile})
     return results
+
+
+def endpoint(server, api):
+    """Where a round's clients connect: the HTTP server, or the Bolt connector for the Bolt worker."""
+    return f'bolt://127.0.0.1:{server.bolt}' if api == 'bolt' else server.url
 
 
 def run_block(mode, block, configurations, args, experiment):
@@ -526,8 +624,10 @@ def argument_parser(description, module):
     parser.add_argument('--warmup', type=float, default=20, help='seconds of warm-up per round (default 20)')
     parser.add_argument('--duration', type=float, default=60, help='measured seconds per round (default 60)')
     parser.add_argument('--clients', type=int, default=16, help='concurrent client processes per server (default 16)')
-    parser.add_argument('--api', choices=['query', 'tx'], default='query',
-                        help='HTTP Query API (default, served over a local Bolt connection) or the tx endpoint')
+    parser.add_argument('--api', choices=['query', 'tx', 'bolt'], default='query',
+                        help='HTTP Query API (default, served over a local Bolt connection), the tx endpoint, or Bolt '
+                             'through the Node driver (one login per client, one auto-commit transaction per '
+                             'operation; needs node and browser/node_modules)')
     parser.add_argument('--duet', action='store_true',
                         help='run the configurations of a block side by side, each server with its own clients, '
                              'instead of one after another (duet benchmarking: interference reaches both alike)')

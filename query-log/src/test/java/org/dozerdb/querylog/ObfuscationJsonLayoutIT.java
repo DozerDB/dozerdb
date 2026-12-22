@@ -18,6 +18,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Map;
+import java.util.UUID;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -88,7 +89,8 @@ class ObfuscationJsonLayoutIT {
 
     @Test
     void underObfuscateErrorsTheFailedEntryCarriesTheObfuscatedDescriptionsAndNoStackTrace() {
-        String query = "MATCH (n) RETURN obfuscatedJsonVariable";
+        // A statement that parses and fails while running, so obfuscate_errors decides its failure part.
+        String query = "UNWIND [0] AS zero RETURN 1 / zero AS obfuscatedJsonFailure";
         QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, true);
         try {
             try (Session session = driver.session()) {
@@ -97,36 +99,51 @@ class ObfuscationJsonLayoutIT {
             JsonNode entry = queryLog.awaitJsonEntryWhere("the failed entry", e -> isEntryOf(e, "fail", query));
 
             assertThat(entry.get("level").asText()).isEqualTo("ERROR");
-            if (RouterRaisedError.onTheRunningLine()) {
-                // Neo4j 5.26 raises "Variable not defined" without a GQL status of its own, so the router reports the
-                // default status, and its standard description is what obfuscate_errors writes.
-                String general = RouterRaisedError.standardDescription();
+            assertThat(entry.has("stacktrace")).as("no stack trace: %s", entry).isFalse();
+            JsonNode errorInfo = entry.get("errorInfo");
+            assertThat(entry.get("failureReason").asText())
+                    .as("the obfuscated description stands in for the message: %s", entry)
+                    .startsWith("error: ")
+                    .isEqualTo(errorInfo.get("statusDescription").asText());
+        } finally {
+            QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, false);
+        }
+    }
+
+    /**
+     * A statement refused in semantic analysis has no obfuscated view, so its entry fails closed whatever
+     * {@code obfuscate_errors} says: the standard description of each code, even where Neo4j's obfuscated description
+     * would keep a variable name it marks non-sensitive, and the code and position as the reason.
+     */
+    @Test
+    void aStatementRefusedInSemanticAnalysisFailsClosedWithOrWithoutObfuscateErrors() {
+        for (boolean obfuscateErrors : new boolean[] {false, true}) {
+            String tag = "refused_" + UUID.randomUUID().toString().replace("-", "");
+            String query = "MATCH (n) RETURN obfuscatedJsonVariable";
+            QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, obfuscateErrors);
+            try {
+                try (Session session = driver.session()) {
+                    assertThatThrownBy(() -> session.run(query, Map.of(tag, 1)).consume())
+                            .isInstanceOf(ClientException.class);
+                }
+                JsonNode entry = queryLog.awaitJsonEntryWhere(
+                        "the failed entry",
+                        e -> e.path("event").asText().equals("fail")
+                                && e.path("queryParameters").asText().contains(tag));
+
+                assertThat(entry.get("query").asText()).isEqualTo(WithheldEntryIT.WITHHELD);
+                assertThat(entry.get("queryParameters").asText()).isEqualTo("{" + tag + ": '******'}");
                 assertThat(entry.has("stacktrace"))
                         .as("no stack trace: %s", entry)
                         .isFalse();
-                assertThat(entry.get("failureReason").asText()).isEqualTo(general);
-                assertThat(entry.get("errorInfo").get("GQLSTATUS").asText()).isEqualTo(RouterRaisedError.status());
-                assertThat(entry.get("errorInfo").get("statusDescription").asText())
-                        .isEqualTo(general);
-                assertThat(entry.toString()).doesNotContain("Unexpected error has occurred");
-                return;
+                assertThat(entry.toString())
+                        .as("under obfuscate_errors=%s nothing names the variable: %s", obfuscateErrors, entry)
+                        .doesNotContain("obfuscatedJsonVariable");
+                String code = entry.get("errorInfo").get("GQLSTATUS").asText();
+                assertThat(entry.get("failureReason").asText()).startsWith(code + ": error: ");
+            } finally {
+                QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, false);
             }
-            String description = "error: syntax error or access rule violation - invalid syntax";
-            assertThat(entry.has("stacktrace")).as("no stack trace: %s", entry).isFalse();
-            assertThat(entry.get("failureReason").asText()).isEqualTo(description);
-            JsonNode errorInfo = entry.get("errorInfo");
-            assertThat(errorInfo.get("GQLSTATUS").asText()).isEqualTo("42001");
-            assertThat(errorInfo.get("statusDescription").asText()).isEqualTo(description);
-            assertThat(errorInfo.get("classification").asText()).isEqualTo("CLIENT_ERROR");
-            assertThat(errorInfo.has("position")).isTrue();
-            // The nested cause keeps the variable name: Neo4j lists it as a non-sensitive parameter of 42N62.
-            JsonNode cause = errorInfo.get("cause");
-            assertThat(cause.get("GQLSTATUS").asText()).isEqualTo("42N62");
-            assertThat(cause.get("statusDescription").asText())
-                    .isEqualTo("error: syntax error or access rule violation - variable not defined."
-                            + " Variable `obfuscatedJsonVariable` not defined.");
-        } finally {
-            QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, false);
         }
     }
 

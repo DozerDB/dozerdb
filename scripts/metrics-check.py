@@ -35,6 +35,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 import importlib.util
 import json
+import math
 import re
 import signal
 import socket
@@ -49,7 +50,9 @@ import uuid
 
 from probes import Probes
 import release_line
+import host_ports
 import smoke
+import wait_limit
 
 
 def load_metrics_docs():
@@ -99,8 +102,9 @@ class HostAccess:
     server_docker_args: list = field(default_factory=list)
     host_network: bool = False
 
-    def prometheus_docker_args(self, container_port, host_port):
-        return ['--network', 'host'] if self.host_network else ['--publish', f'127.0.0.1:{host_port}:{container_port}']
+    def prometheus_docker_args(self, container_port, host_port=None):
+        """On the host's network, or publishing the container port on a host port Docker assigns."""
+        return ['--network', 'host'] if self.host_network else host_ports.publish(container_port, host_port)
 
     def prometheus_listen(self, port):
         return f'127.0.0.1:{port}' if self.host_network else f'0.0.0.0:{port}'
@@ -306,7 +310,7 @@ def http_json(url, method='GET', payload=None, headers=None):
     request = urllib.request.Request(url, data=data, method=method,
                                      headers={'Content-Type': 'application/json', **(headers or {})})
     try:
-        with urllib.request.urlopen(request, timeout=10) as response:
+        with urllib.request.urlopen(request, timeout=wait_limit.request()) as response:
             body = response.read()
     except urllib.error.HTTPError as exc:  # Prometheus answers 400/422 with a JSON error body
         body = exc.read()
@@ -323,6 +327,7 @@ class GraphiteListener:
         self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
         self.socket.bind((host, 0))
         self.socket.listen(16)
+        # Not a wait limit: the pause between two looks at the closed flag while nothing connects.
         self.socket.settimeout(0.5)
         self.port = self.socket.getsockname()[1]
         self.lines = []
@@ -392,7 +397,7 @@ def check_csv(server):
         problems = csv_problems(files)
         assert not problems, ', '.join(problems)
         return listing
-    listing = wait_for(check, 30)
+    listing = wait_for(check, wait_limit.seconds(at_least=30))
     count = sum(1 for name in listing if name.endswith('.csv'))
     return f'{count} CSV files; {", ".join(f"{n} starts with {h}" for n, h in CSV_HEADERS.items())}'
 
@@ -417,7 +422,7 @@ def check_jmx(server):
 
 def check_endpoint(server):
     url = f'http://127.0.0.1:{server.prometheus}/metrics'
-    with urllib.request.urlopen(url, timeout=10) as response:
+    with urllib.request.urlopen(url, timeout=wait_limit.request()) as response:
         assert response.status == 200, f'{url} answered {response.status}'
         text = response.read().decode()
     problems = exposition_problems(text)
@@ -430,7 +435,7 @@ def check_graphite(listener, started):
     def check():
         lines, _ = listener.received()
         assert any(line.startswith(HEAP + ' ') for line in lines), f'no {HEAP} line yet ({len(lines)} lines)'
-    wait_for(check, 30)
+    wait_for(check, wait_limit.seconds(at_least=30))
     lines, connections = listener.received()
     problems = graphite_problems(lines, started, time.time())
     assert not problems, ', '.join(problems[:5]) + (f' and {len(problems) - 5} more' if len(problems) > 5 else '')
@@ -442,20 +447,48 @@ class PrometheusContainer:
 
     def __init__(self, image, access, target, work):
         self.name = f'dozer-prometheus-{uuid.uuid4().hex[:10]}'
-        self.work = work
-        self.port = smoke.port()
-        self.url = f'http://127.0.0.1:{self.port}'
+        self.image, self.access, self.work = image, access, work
+        # On the host's network Prometheus listens on a port picked for it (and started again on another when
+        # that one is taken); on a bridge network Docker assigns the host port, read back after the start.
+        self.port = smoke.port() if access.host_network else None
         self.created = False
-        config = work / 'prometheus.yml'
-        config.write_text(prometheus_config(target, SCRAPE_SECONDS))
-        listen = access.prometheus_listen(self.port if access.host_network else 9090)
-        smoke.run('docker', 'create', '--name', self.name, *access.prometheus_docker_args(9090, self.port), image,
+        self.config = work / 'prometheus.yml'
+        self.config.write_text(prometheus_config(target, SCRAPE_SECONDS))
+        try:
+            host_ports.retry(self.launch, self.repick)
+        except BaseException:
+            self.close()
+            raise
+
+    @property
+    def url(self):
+        return f'http://127.0.0.1:{self.port}'
+
+    def launch(self):
+        listen = self.access.prometheus_listen(self.port if self.access.host_network else 9090)
+        # A create or start that fails can leave the container: close() removes it either way.
+        self.created = True
+        smoke.run('docker', 'create', '--name', self.name, *self.access.prometheus_docker_args(9090), self.image,
                   '--config.file=/etc/prometheus/prometheus.yml', '--storage.tsdb.path=/prometheus',
                   f'--web.listen-address={listen}', stdout=subprocess.DEVNULL)
-        self.created = True
         # Copied in rather than bind-mounted, so no file sharing setting of the Docker host matters.
-        smoke.run('docker', 'cp', config, f'{self.name}:/etc/prometheus/prometheus.yml')
-        smoke.run('docker', 'start', self.name, stdout=subprocess.DEVNULL)
+        smoke.run('docker', 'cp', self.config, f'{self.name}:/etc/prometheus/prometheus.yml')
+        host_ports.docker_run(['docker', 'start', self.name], self.name, stdout=subprocess.DEVNULL)
+        if not self.access.host_network:
+            self.port = host_ports.published(self.name, 9090)
+            return
+        try:
+            self.wait_ready()
+        except (AssertionError, OSError) as error:
+            logs = subprocess.run(['docker', 'logs', self.name], stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                  text=True).stdout
+            if host_ports.in_use(logs):
+                host_ports.remove_container(self.name)
+                raise host_ports.PortInUse(f'127.0.0.1:{self.port}') from error
+            raise
+
+    def repick(self):
+        self.port = smoke.port()
 
     def api(self, path, **parameters):
         query = f'?{urllib.parse.urlencode(parameters)}' if parameters else ''
@@ -463,9 +496,9 @@ class PrometheusContainer:
 
     def wait_ready(self):
         def ready():
-            with urllib.request.urlopen(f'{self.url}/-/ready', timeout=5) as response:
+            with urllib.request.urlopen(f'{self.url}/-/ready', timeout=wait_limit.request(at_least=5)) as response:
                 assert response.status == 200
-        wait_for(ready, 60)
+        wait_for(ready, wait_limit.seconds(at_least=60))
 
     def close(self):
         if self.created:
@@ -484,16 +517,37 @@ def check_scrape(prometheus):
         assert target and target[0] == 'up', f'target {target}'
         return target
     try:
-        health, instance, _ = wait_for(up, 60, interval=1)
+        health, instance, _ = wait_for(up, wait_limit.seconds(at_least=60), interval=1)
     except AssertionError:
         raise AssertionError(f'target never up: {state.get("target")}') from None
     prometheus.instance = instance
     return f'{prometheus.url} target {instance} job {JOB} {health}'
 
 
+def scraped_after(start, answer, count=2):
+    """Whether the answer for the range selector up{...}[...] holds count successful scrapes (up 1) that started
+    after start (Prometheus's time()). The raw samples are read because timestamp() of a filtered vector such as
+    up == 1 is the query's evaluation time, not the scrape's."""
+    samples = [sample for series in answer['data']['result'] for sample in series['values']]
+    return sum(1 for at, value in samples if float(at) > start and value == '1') >= count
+
+
+def await_scrapes(prometheus, count=2):
+    """Wait, within the wait limit, until Prometheus has scraped the target successfully count times since now (a
+    fixed pause can end before them on a loaded host)."""
+    start = float(prometheus.api('query', query='time()')['data']['result'][1])
+    # The range reaches back past the start for as long as the wait can last.
+    query = f'up{{instance="{prometheus.instance}"}}[{math.ceil(wait_limit.seconds()) + 60}s]'
+
+    def scraped():
+        answer = prometheus.api('query', query=query)
+        assert scraped_after(start, answer, count), f'fewer than {count} successful scrapes since {start}: {answer}'
+    wait_for(scraped, wait_limit.seconds(), interval=SCRAPE_SECONDS / 2)
+
+
 def check_promql(prometheus, server, verbose):
     generate_load(server)
-    time.sleep(2 * SCRAPE_SECONDS + 1)  # two more scrapes after the load, so rate() windows hold samples
+    await_scrapes(prometheus)  # two more scrapes after the load, so rate() windows hold samples
     plan = replay_plan(json.loads(FIXTURE.read_text()), prometheus.instance)
     counts, problems, skipped = Counter(), [], Counter()
     results = {}
@@ -589,6 +643,8 @@ def main(argv=None):
     failures = []
     for form in args.forms or FORMS:
         failures += check_form(form, args, access)
+    # Every server's directory goes with a passing run; a failed run keeps and names them.
+    smoke.release_scratch(not failures)
     print('RESULT', 'PASS' if not failures else f'FAIL ({", ".join(failures)})', flush=True)
     return 1 if failures else 0
 

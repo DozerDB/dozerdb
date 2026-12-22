@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicInteger;
+import org.dozerdb.test.WaitLimit;
 import org.neo4j.configuration.helpers.SocketAddress;
 
 /**
@@ -118,7 +119,7 @@ final class GraphiteListener implements AutoCloseable {
         closed = true;
         server.close();
         try {
-            acceptor.join(5_000);
+            acceptor.join(WaitLimit.MILLIS);
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
         }

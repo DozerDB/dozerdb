@@ -1,3 +1,12 @@
 org.neo4j.configuration.DozerDbSettings public class extends java.lang.Object implements org.neo4j.configuration.SettingsDeclaration
 org.neo4j.configuration.DozerDbSettings::DozerDbSettings() void public
+org.neo4j.configuration.DozerDbSettings::auth_cache_max_capacity org.neo4j.graphdb.config.Setting<java.lang.String> public static final
+org.neo4j.configuration.DozerDbSettings::auth_cache_ttl org.neo4j.graphdb.config.Setting<java.lang.String> public static final
+org.neo4j.configuration.DozerDbSettings::auth_cache_use_ttl org.neo4j.graphdb.config.Setting<java.lang.String> public static final
+org.neo4j.configuration.DozerDbSettings::authentication_event_queue_capacity org.neo4j.graphdb.config.Setting<java.lang.Integer> public static final
+org.neo4j.configuration.DozerDbSettings::authentication_providers org.neo4j.graphdb.config.Setting<java.util.List<java.lang.String>> public static final
+org.neo4j.configuration.DozerDbSettings::authorization_providers org.neo4j.graphdb.config.Setting<java.util.List<java.lang.String>> public static final
+org.neo4j.configuration.DozerDbSettings::log_successful_authentication org.neo4j.graphdb.config.Setting<java.lang.Boolean> public static final
 org.neo4j.configuration.DozerDbSettings::max_databases org.neo4j.graphdb.config.Setting<java.lang.Integer> public static final
+org.neo4j.configuration.DozerDbSettings::require_local_user org.neo4j.graphdb.config.Setting<java.lang.Boolean> public static final
+org.neo4j.configuration.DozerDbSettings::security_hardened org.neo4j.graphdb.config.Setting<java.lang.Boolean> public static final

@@ -17,12 +17,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+// First: a sign-in callback leaves the address bar before any other module runs.
+import './ssoCallback'
 import React from 'react'
 import ReactDOM from 'react-dom'
 
-import AppInit, { setupSentry } from './AppInit'
+import AppInit from './AppInit'
 import './init'
-
-setupSentry()
 
 ReactDOM.render(<AppInit />, document.getElementById('mount'))

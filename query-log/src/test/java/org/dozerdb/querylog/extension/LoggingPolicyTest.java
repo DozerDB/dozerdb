@@ -128,7 +128,6 @@ class LoggingPolicyTest {
                 Integer.MAX_VALUE,
                 false,
                 false,
-                false,
                 true,
                 AnnotationDataFormat.JSON);
 

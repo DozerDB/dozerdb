@@ -60,7 +60,6 @@ import {
   initialState as syncInitialState,
   NAME_META as syncMetadata
 } from './modules/sync/syncDuck'
-import { UdcState, NAME as udc } from './modules/udc/udcDuck'
 
 export interface GlobalState {
   [settings]: SettingsState
@@ -80,7 +79,6 @@ export interface GlobalState {
   [syncConsent]: typeof initialConsentState
   [folders]: Folder[]
   [commands]: unknown
-  [udc]: UdcState
   [app]: AppState
   [experimentalFeatures]: typeof experimentalFeaturesInitialState
   [guides]: GuideState

@@ -17,7 +17,6 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import * as Sentry from '@sentry/react'
 import React from 'react'
 import styled from 'styled-components'
 
@@ -33,25 +32,34 @@ type ErrorBoundaryProps = {
   caption?: string
   children: React.ReactNode
 }
+type ErrorBoundaryState = { failed: boolean; error?: unknown }
 
-export default function ErrorBoundary(props: ErrorBoundaryProps): JSX.Element {
-  return (
-    <Sentry.ErrorBoundary
-      fallback={({ error }) => (
-        <ErrorWrapper>
-          <p>
-            Something went wrong: <em>"{(error || '').toString()}"</em> and the
-            application can't recover.
-          </p>
-          <div style={{ marginTop: '5px' }}>
-            <StyledErrorBoundaryButton onClick={() => window.location.reload()}>
-              {props.caption || 'Reload application'}
-            </StyledErrorBoundaryButton>
-          </div>
-        </ErrorWrapper>
-      )}
-    >
-      {props.children}
-    </Sentry.ErrorBoundary>
-  )
+export default class ErrorBoundary extends React.Component<
+  ErrorBoundaryProps,
+  ErrorBoundaryState
+> {
+  state: ErrorBoundaryState = { failed: false }
+
+  static getDerivedStateFromError(error: unknown): ErrorBoundaryState {
+    return { failed: true, error }
+  }
+
+  render(): React.ReactNode {
+    if (!this.state.failed) {
+      return this.props.children ?? null
+    }
+    return (
+      <ErrorWrapper>
+        <p>
+          Something went wrong: <em>"{String(this.state.error || '')}"</em> and
+          the application can't recover.
+        </p>
+        <div style={{ marginTop: '5px' }}>
+          <StyledErrorBoundaryButton onClick={() => window.location.reload()}>
+            {this.props.caption || 'Reload application'}
+          </StyledErrorBoundaryButton>
+        </div>
+      </ErrorWrapper>
+    )
+  }
 }

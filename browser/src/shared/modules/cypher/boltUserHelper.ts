@@ -17,6 +17,12 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
+
+import { quoteCypherIdentifier } from 'services/utils'
 
 export function listUsersQuery(is40 = false) {
   if (is40) {
@@ -38,7 +44,7 @@ export function createDatabaseUser(
   is40 = false
 ) {
   if (is40) {
-    return `CREATE USER \`${username}\` SET PASSWORD $password CHANGE ${
+    return `CREATE USER ${quoteCypherIdentifier(username)} SET PASSWORD $password CHANGE ${
       forcePasswordChange ? '' : 'NOT'
     } REQUIRED`
   }
@@ -47,35 +53,35 @@ export function createDatabaseUser(
 }
 export function deleteUser(username: any, is40 = false) {
   if (is40) {
-    return `DROP USER \`${username}\``
+    return `DROP USER ${quoteCypherIdentifier(username)}`
   }
 
   return 'CALL dbms.security.deleteUser($username)'
 }
 export function addRoleToUser(username: any, role: any, is40 = false) {
   if (is40) {
-    return `GRANT ROLE \`${role}\` TO \`${username}\``
+    return `GRANT ROLE ${quoteCypherIdentifier(role)} TO ${quoteCypherIdentifier(username)}`
   }
 
   return 'CALL dbms.security.addRoleToUser($role, $username)'
 }
 export function removeRoleFromUser(role: any, username: any, is40 = false) {
   if (is40) {
-    return `REVOKE ROLE \`${role}\` FROM \`${username}\``
+    return `REVOKE ROLE ${quoteCypherIdentifier(role)} FROM ${quoteCypherIdentifier(username)}`
   }
 
   return 'CALL dbms.security.removeRoleFromUser($role, $username)'
 }
 export function activateUser(username: any, is40 = false) {
   if (is40) {
-    return `ALTER USER \`${username}\` SET STATUS ACTIVE`
+    return `ALTER USER ${quoteCypherIdentifier(username)} SET STATUS ACTIVE`
   }
 
   return 'CALL dbms.security.activateUser($username, false)'
 }
 export function suspendUser(username: any, is40 = false) {
   if (is40) {
-    return `ALTER USER \`${username}\` SET STATUS SUSPENDED`
+    return `ALTER USER ${quoteCypherIdentifier(username)} SET STATUS SUSPENDED`
   }
 
   return 'CALL dbms.security.suspendUser($username)'

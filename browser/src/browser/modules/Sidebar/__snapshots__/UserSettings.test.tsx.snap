@@ -41,11 +41,6 @@ exports[`Settings renders with strange characters in display name 1`] = `
               />
             </label>
           </div>
-          <h5
-            class="sc-bkkeKt gISHZP"
-          >
-            Product Analytics
-          </h5>
         </div>
         <div
           class="sc-dJjYzT cuWWHR"

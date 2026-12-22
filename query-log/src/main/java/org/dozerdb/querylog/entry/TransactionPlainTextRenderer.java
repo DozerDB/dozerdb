@@ -10,6 +10,7 @@
 package org.dozerdb.querylog.entry;
 
 import static org.dozerdb.querylog.entry.Rendering.appendText;
+import static org.dozerdb.querylog.entry.Rendering.name;
 
 /**
  * Renders a transaction entry as the {@code %m} of the plain-text line; the layout adds the timestamp and the level.
@@ -41,7 +42,7 @@ public final class TransactionPlainTextRenderer {
         line.append('\t');
         appendText(line, entry.database());
         line.append(" - ");
-        appendText(line, entry.executingUser());
+        appendText(line, name(entry.executingUser()));
         line.append(" - ").append(CypherMaps.render(entry.annotationData()));
         if (entry.failed() && entry.failureReason() != null) {
             line.append(" - ").append(entry.failureReason());

@@ -64,7 +64,6 @@ import {
   NAME_META as syncMetadata,
   syncReducer
 } from 'shared/modules/sync/syncDuck'
-import udcReducer, { NAME as udc } from 'shared/modules/udc/udcDuck'
 
 export default {
   [connections]: connectionsReducer,
@@ -84,7 +83,6 @@ export default {
   [syncConsent]: syncConsentReducer,
   [syncMetadata]: syncMetaDataReducer,
   [commands]: commandsReducer,
-  [udc]: udcReducer,
   [app]: appReducer,
   [guides]: guideReducer,
   [experimentalFeatures]: experimentalFeaturesReducer

@@ -28,8 +28,8 @@ import java.util.Map;
 import java.util.concurrent.TimeUnit;
 
 /**
- * Writes one report of a registry in Dropwizard's CSV layout (metrics-core {@code CsvReporter} 4.2.28, the version
- * the Neo4j 5.26.32 parent manages; its bytecode is identical to 4.2.40's): one file per metric named {@code <full metric name>.csv}, a header written once per live file, and one row per report
+ * Writes one report of a registry in Dropwizard's CSV layout (metrics-core {@code CsvReporter} 4.2.40, the version
+ * the Neo4j 5.26.35 parent manages): one file per metric named {@code <full metric name>.csv}, a header written once per live file, and one row per report
  * whose first column {@code t} is epoch seconds. Numbers are formatted for {@link Locale#US}, the files are UTF-8, and each file is opened, appended and closed per
  * row so no handle stays open between reports. Before a row is appended the file is handed to the
  * {@link CsvRotation}, which archives it once it has reached the rotation size.

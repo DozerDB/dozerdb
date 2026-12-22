@@ -1,0 +1,186 @@
+{
+  "realm": "dozerdb",
+  "displayName": "DozerDB demo",
+  "enabled": true,
+  "sslRequired": "all",
+  "registrationAllowed": false,
+  "accessTokenLifespan": 300,
+  "groups": [
+    {
+      "name": "dozerdb-admins"
+    },
+    {
+      "name": "dozerdb-architects"
+    },
+    {
+      "name": "dozerdb-writers"
+    },
+    {
+      "name": "dozerdb-editors"
+    },
+    {
+      "name": "dozerdb-readers"
+    }
+  ],
+  "users": [
+    {
+      "username": "demo-admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-admin@example.test",
+      "firstName": "Demo",
+      "lastName": "Admin",
+      "groups": [
+        "/dozerdb-admins"
+      ],
+      "realmRoles": [
+        "default-roles-dozerdb"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "demo-architect",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-architect@example.test",
+      "firstName": "Demo",
+      "lastName": "Architect",
+      "groups": [
+        "/dozerdb-architects"
+      ],
+      "realmRoles": [
+        "default-roles-dozerdb"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "demo-writer",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-writer@example.test",
+      "firstName": "Demo",
+      "lastName": "Writer",
+      "groups": [
+        "/dozerdb-writers"
+      ],
+      "realmRoles": [
+        "default-roles-dozerdb"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "demo-editor",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-editor@example.test",
+      "firstName": "Demo",
+      "lastName": "Editor",
+      "groups": [
+        "/dozerdb-editors"
+      ],
+      "realmRoles": [
+        "default-roles-dozerdb"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-password",
+          "temporary": false
+        }
+      ]
+    },
+    {
+      "username": "demo-reader",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "demo-reader@example.test",
+      "firstName": "Demo",
+      "lastName": "Reader",
+      "groups": [
+        "/dozerdb-readers"
+      ],
+      "realmRoles": [
+        "default-roles-dozerdb"
+      ],
+      "credentials": [
+        {
+          "type": "password",
+          "value": "demo-password",
+          "temporary": false
+        }
+      ]
+    }
+  ],
+  "clients": [
+    {
+      "clientId": "dozerdb-browser",
+      "name": "DozerDB Browser",
+      "protocol": "openid-connect",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "implicitFlowEnabled": false,
+      "directAccessGrantsEnabled": false,
+      "serviceAccountsEnabled": false,
+      "fullScopeAllowed": false,
+      "redirectUris": [
+        "http://localhost:${DOZERDB_HTTP_PORT:7474}/browser/?idp_id=oidc-keycloak&auth_flow_step=redirect_uri"
+      ],
+      "webOrigins": [
+        "http://localhost:${DOZERDB_HTTP_PORT:7474}"
+      ],
+      "defaultClientScopes": [
+        "basic",
+        "profile"
+      ],
+      "optionalClientScopes": [],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "access.token.signed.response.alg": "RS256",
+        "access.token.header.type.rfc9068": "true"
+      },
+      "protocolMappers": [
+        {
+          "name": "dozerdb-audience",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-audience-mapper",
+          "config": {
+            "included.custom.audience": "dozerdb",
+            "access.token.claim": "true",
+            "id.token.claim": "false"
+          }
+        },
+        {
+          "name": "groups",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-group-membership-mapper",
+          "config": {
+            "claim.name": "groups",
+            "full.path": "true",
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false"
+          }
+        }
+      ]
+    }
+  ]
+}

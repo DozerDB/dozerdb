@@ -23,11 +23,13 @@ file.
                      in-process Bolt channel) carries the Bolt shape naming neo4j-query-api/v2 as the client
   transaction        at transaction.enabled=VERBOSE a committed transaction writes its start and commit entries,
                      the commit carrying the {app: '<marker>'} metadata the client set with CALL tx.setMetaData
-  failure            a failing query writes one failed-query entry at ERROR, the reason last, the stack trace after
+  failure            a failing query writes one failed-query entry at ERROR, the reason last, the stack trace after;
+                     a mistyped CREATE USER carrying a password fails closed: the text withheld, the parameter
+                     obfuscated, the reason its GQLSTATUS code, no stack trace and no password anywhere in the log
   dynamic-info       INFO with a one-second threshold hides a fast query and still writes a failure, at INFO
   off                no query entry for a query and a failure at OFF; the committed transaction that ran the query
                      (transaction logging on) is the sentinel
-  obfuscate          obfuscate_literals after CALL db.clearQueryCaches() masks the literal in both entries
+  obfuscate          obfuscate_literals after CALL db.clearQueryCaches() obfuscates the literal in both entries
   json-fields        (distribution form only) the shipped conf/server-logs.xml edited as the manual tells a user,
                      the server restarted: the start, success and failed-query entries are JSON objects with the
                      inventory's keys for their kind and detail level
@@ -55,6 +57,7 @@ from pathlib import Path
 from probes import Probes
 import release_line
 import smoke
+import wait_limit
 
 FORMS = ('plugin', 'distribution', 'docker')
 INVENTORY = smoke.ROOT / 'scripts/fixtures/query-log-entries.json'
@@ -288,6 +291,8 @@ class PlainEntry:
 
 
 LEVEL_WIDTH = 5  # the layout's %-5p pads the level to five characters before the space and the message
+# The text of an entry whose statement was refused in parsing or semantic analysis: the query log fails closed.
+WITHHELD = '<query text withheld: the statement could not be obfuscated>'
 
 
 def plain_entries(text, inventory=None):
@@ -318,6 +323,7 @@ class QueryLog:
     """The query.log of a checked server, read whole at every poll: the file under the server's home on the plugin
     and distribution forms, /logs/query.log inside the container on the docker form."""
 
+    # Not a wait limit: the least it waits, which the wait limit (scripts/wait_limit.py) always exceeds.
     TIMEOUT = 30
 
     def __init__(self, server, inventory):
@@ -344,13 +350,14 @@ class QueryLog:
         return self.await_first('entry', self.entries, description, condition)
 
     def await_first(self, what, entries, description, condition):
-        deadline = time.monotonic() + self.TIMEOUT
+        limit = wait_limit.seconds(at_least=self.TIMEOUT)
+        deadline = time.monotonic() + limit
         while True:
             found = [entry for entry in entries() if condition(entry)]
             if found:
                 return found[0]
             if time.monotonic() >= deadline:
-                raise AssertionError(f'no {what} with {description} within {self.TIMEOUT} s; the query.log holds:\n'
+                raise AssertionError(f'no {what} with {description} within {limit:g} s; the query.log holds:\n'
                                      + self.text()[-4000:])
             time.sleep(0.2)
 
@@ -405,10 +412,16 @@ def succeeding(server, text, parameters=None):
     return response
 
 
-def failing(server, text):
-    response = statement(server, text)
+def failing(server, text, parameters=None, database='neo4j'):
+    response = statement(server, text, parameters, database)
     assert response['errors'], f'expected {text!r} to fail'
     return response['errors'][0]
+
+
+def runtime_failure(alias):
+    """A statement that parses and fails while running (a division by zero), so its entry carries its text and
+    Neo4j's reason; a statement refused in parsing or semantic analysis has its text withheld instead."""
+    return f'UNWIND [0] AS zero RETURN 1 / zero AS {alias}'
 
 
 def set_config(server, setting, value):
@@ -459,20 +472,38 @@ def startup_settings_problems(conf_text):
     return problems
 
 
+THRESHOLD_MS = 1000  # db.logs.query.threshold of STARTUP_SETTINGS
+
+
 def expect_info_with_threshold(log, server, prefix):
     """Under INFO with a one-second threshold a fast query is not written and a failure is, as a failed-query entry
-    at INFO (no id: prefix); the failure is the sentinel the absence is judged after."""
-    fast = f"RETURN '{marker()}' AS {prefix}_fast_under_threshold"
-    succeeding(server, fast)
-    variable = f'qlc_{prefix}_sentinel_' + uuid.uuid4().hex[:12]
-    sentinel = f'MATCH (n) RETURN {variable}'
-    failing(server, sentinel)
-    entry = log.await_entry(f'the failed-query entry of the sentinel {sentinel!r}',
-                            lambda e: sentinel in e.message and e.level == 'ERROR')
-    fields = log.expect(entry, 'query', 'fail', 'INFO')
-    assert fields['query'] == sentinel, fields['query']
-    hidden = log.containing(fast)
-    assert not hidden, f'a fast query under the threshold was written at INFO: {hidden[0].message[:200]!r}'
+    at INFO (no id: prefix); the failure is the sentinel the absence is judged after.
+
+    A loaded host can make the fast query itself take a second or more, and the product then rightly writes it. So
+    a written fast query is judged by its entry's own elapsed time: under the threshold it is a defect and fails at
+    once; at or over it, the check runs a new fast query, until one is seen hidden, within the wait limit."""
+    deadline = wait_limit.deadline()
+    slow = []
+    while True:
+        fast = f"RETURN '{marker()}' AS {prefix}_fast_under_threshold"
+        succeeding(server, fast)
+        sentinel = runtime_failure(f'qlc_{prefix}_sentinel_' + uuid.uuid4().hex[:12])
+        failing(server, sentinel)
+        entry = log.await_entry(f'the failed-query entry of the sentinel {sentinel!r}',
+                                lambda e: sentinel in e.message and e.level == 'ERROR')
+        fields = log.expect(entry, 'query', 'fail', 'INFO')
+        assert fields['query'] == sentinel, fields['query']
+        written = log.containing(fast)
+        if not written:
+            return
+        elapsed = int(log.expect(written[0], 'query', 'success', 'INFO')['elapsedTimeMs'])
+        assert elapsed >= THRESHOLD_MS, (f'a fast query under the threshold was written at INFO ({elapsed} ms): '
+                                         f'{written[0].message[:200]!r}')
+        slow.append(elapsed)
+        if time.monotonic() >= deadline:
+            raise AssertionError(f'no fast query ran under the {THRESHOLD_MS} ms threshold within '
+                                 f'{wait_limit.seconds():g} s: each of {len(slow)} took {min(slow)} ms or more and '
+                                 'was rightly written')
 
 
 def reset_startup_settings(server):
@@ -560,18 +591,35 @@ def check_transaction(log, server):
 
 def check_failure(log, server):
     """A query that fails writes one failed-query entry at ERROR with the reason last and the stack trace after."""
-    variable = 'qlc_undefined_' + uuid.uuid4().hex[:12]
-    text = f'MATCH (n) RETURN {variable}'
+    text = runtime_failure('qlc_failure_' + uuid.uuid4().hex[:12])
     failing(server, text)
     entry = log.await_entry(f'the failed-query entry of {text!r}', lambda e: text in e.message and e.level == 'ERROR')
     fields = log.expect(entry, 'query', 'fail', 'VERBOSE')
     assert fields['query'] == text, fields['query']
-    assert fields['failureReason'] and f'`{variable}` not defined' in fields['failureReason'], fields['failureReason']
+    assert fields['failureReason'] and '/ by zero' in fields['failureReason'], fields['failureReason']
     assert fields['stacktrace'] and '\n\tat ' in fields['stacktrace'], f'no stack trace after the entry: {entry.message[-300:]!r}'
     errors = [e for e in log.containing(text) if e.level == 'ERROR']
     assert len(errors) == 1, f'{len(errors)} failed-query entries for one failure'
+    withheld = check_withheld(log, server)
     return (f"one failed-query entry at ERROR, reason {fields['failureReason'].splitlines()[0]!r}, "
-            f"stack trace from {fields['stacktrace'].split(':', 1)[0]}")
+            f"stack trace from {fields['stacktrace'].split(':', 1)[0]}; {withheld}")
+
+
+def check_withheld(log, server):
+    """A mistyped CREATE USER carrying a password as a literal and as a parameter is refused in parsing: its entry
+    fails closed, the text withheld, the parameter obfuscated, the reason its GQLSTATUS code, and no stack trace, so the
+    password is nowhere in the log."""
+    password, tag = marker(), 'qlc_withheld_' + uuid.uuid4().hex[:12]
+    text = f"CREATE USER qlc_withheld SET PASSWORD '{password}' CHANGE NOT REQUIRD"
+    failing(server, text, {tag: password}, 'system')
+    entry = log.await_entry(f'the failed-query entry tagged {tag}', lambda e: tag in e.message and e.level == 'ERROR')
+    fields = log.expect(entry, 'query', 'fail', 'VERBOSE')
+    assert fields['query'] == WITHHELD, fields['query']
+    assert fields['queryParameters'] == f"{{{tag}: '******'}}", fields['queryParameters']
+    assert re.fullmatch(r'[0-9A-Z]{5}: error: [^\n]+', fields['failureReason'] or ''), fields['failureReason']
+    assert not fields.get('stacktrace'), f'a stack trace follows the withheld entry: {entry.message[-300:]!r}'
+    assert not log.containing(password), 'the password of a statement that could not be obfuscated reached the log'
+    return f"a statement that could not be obfuscated is withheld, reason {fields['failureReason']!r}"
 
 
 def check_dynamic_info(log, server):
@@ -593,7 +641,7 @@ def check_off(log, server):
     set_config(server, TRANSACTION_SETTING, 'VERBOSE')
     try:
         variable = 'qlc_off_' + uuid.uuid4().hex[:12]
-        failing(server, f'MATCH (n) RETURN {variable}')
+        failing(server, runtime_failure(variable))
         tag = marker()
         text = f"RETURN '{tag}' AS off_probe"
         transaction(server, tag, [text])
@@ -608,7 +656,7 @@ def check_off(log, server):
 
 
 def check_obfuscate(log, server):
-    """db.logs.query.obfuscate_literals applies after CALL db.clearQueryCaches(): the literal is masked in the start
+    """db.logs.query.obfuscate_literals applies after CALL db.clearQueryCaches(): the literal is obfuscated in the start
     and the end entry, so the entries are found by an alias."""
     set_config(server, 'db.logs.query.obfuscate_literals', 'true')
     try:
@@ -619,12 +667,12 @@ def check_obfuscate(log, server):
         end = log.await_entry(f'the end entry of the query aliased {alias}',
                               lambda e: alias in e.message and not e.message.startswith('Query started: '))
         fields = log.expect(end, 'query', 'success', 'VERBOSE')
-        assert fields['query'] == f'RETURN ****** AS {alias}', fields['query']  # the literal, quotes included, is masked
+        assert fields['query'] == f'RETURN ****** AS {alias}', fields['query']  # the literal, quotes included, is obfuscated
         start = log.await_entry(f'the start entry of the query aliased {alias}',
                                 lambda e: alias in e.message and e.message.startswith('Query started: '))
         assert '******' in start.message, start.message[:200]
         assert secret not in log.text(), 'the literal reached the query log'
-        return f"literal masked in both entries: {fields['query']!r}"
+        return f"literal obfuscated in both entries: {fields['query']!r}"
     finally:
         set_config(server, 'db.logs.query.obfuscate_literals', '')
 
@@ -642,8 +690,7 @@ def check_json_fields(log, server, line):
     reset_startup_settings(server)  # the restarted server read the startup settings from neo4j.conf again
     text = f"RETURN '{marker()}' AS json_fields"
     succeeding(server, text)
-    variable = 'qlc_json_undefined_' + uuid.uuid4().hex[:12]
-    failed_text = f'MATCH (n) RETURN {variable}'
+    failed_text = runtime_failure('qlc_json_failure_' + uuid.uuid4().hex[:12])
     failing(server, failed_text)
     problems = []
     for kind, query in (('start', text), ('success', text), ('fail', failed_text)):
@@ -651,7 +698,7 @@ def check_json_fields(log, server, line):
                                      lambda e, kind=kind, query=query: e.get('event') == kind and e.get('query') == query)
         problems += [f'{kind}: {problem}' for problem in json_problems(entry, kind, 'VERBOSE', line, log.inventory)]
         if kind == 'fail':
-            assert f'`{variable}` not defined' in entry.get('failureReason', ''), entry.get('failureReason')
+            assert '/ by zero' in entry.get('failureReason', ''), entry.get('failureReason')
             assert isinstance(entry.get('errorInfo'), dict) and 'GQLSTATUS' in entry['errorInfo'], entry.get('errorInfo')
             assert entry.get('stacktrace', '').startswith('org.neo4j.'), entry.get('stacktrace')
     assert not problems, '; '.join(problems)
@@ -731,6 +778,8 @@ def main(argv=None):
     failures = []
     for form in args.forms:
         failures += check_form(form, image, manifest.line, inventory, args.server_logs_xml)
+    # Every server's directory goes with a passing run; a failed run keeps and names them.
+    smoke.release_scratch(not failures)
     print('RESULT', 'PASS' if not failures else f'FAIL ({", ".join(failures)})', flush=True)
     return 1 if failures else 0
 

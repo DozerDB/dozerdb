@@ -21,6 +21,7 @@ import java.net.http.HttpResponse;
 import java.util.Set;
 import java.util.TreeSet;
 import java.util.stream.Collectors;
+import org.dozerdb.test.WaitLimit;
 
 /**
  * Reads the Prometheus endpoint the way a Prometheus server does: a plain HTTP GET of {@code /metrics} on the
@@ -64,7 +65,7 @@ public final class PrometheusScrapes {
     /** Whether a TCP connection to the port is refused, that is, nothing listens there. */
     public static boolean refusesConnections(String host, int port) throws IOException {
         try (Socket socket = new Socket()) {
-            socket.connect(new InetSocketAddress(host, port), 2000);
+            socket.connect(new InetSocketAddress(host, port), (int) WaitLimit.MILLIS);
             return false;
         } catch (ConnectException e) {
             return true;

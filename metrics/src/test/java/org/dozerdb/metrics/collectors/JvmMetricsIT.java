@@ -31,6 +31,7 @@ import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.settings.MetricsSettings;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -175,7 +176,7 @@ class JvmMetricsIT {
             threads.add(thread);
         }
         try {
-            assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(started.await(WaitLimit.SECONDS, TimeUnit.SECONDS)).isTrue();
             Await.until("vm.threads counts the started threads", () -> value("threads") >= before + 16);
         } finally {
             release.countDown();

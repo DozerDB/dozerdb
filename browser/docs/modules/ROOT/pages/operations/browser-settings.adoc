@@ -38,12 +38,9 @@ To view all currently configured settings, run `:config`.
   "enableMultiStatementMode": false,
   "connectionTimeout": 30000,
   "showPerformanceOverlay": false,
-  "allowCrashReports": true,
-  "allowUserStats": true,
   "showWheelZoomInfo": true,
   "useReadTransactions": false,
   "useCypherThread": true,
-  "shouldReportUdc": true,
   "cmdchar": ":",
   "editorAutocomplete": true
 }
@@ -164,16 +161,6 @@ The Bolt+routing feature on Neo4j drivers discovers a cluster member (drivers ha
 | Internal setting, used for showing a performance overlay (FPS and memory usage).
 | no
 
-| `allowCrashReports`
-| `true`
-| Allow crash reports to be sent, can be changed from Desktop.
-| no
-
-| `allowUserStats`
-| `true`
-| Allow product usage statistics to be sent, can be changed from Desktop
-| no
-
 | `showWheelZoomInfo`
 | `true`
 | Show zoom interactions hint.
@@ -183,11 +170,6 @@ The Bolt+routing feature on Neo4j drivers discovers a cluster member (drivers ha
 | `false`
 | Use only read transactions for Cypher queries, preventing writing to the database.
 | yes
-
-| `shouldReportUdc`
-| `true`
-| Report less user metrics (user data collection).
-| no
 
 | `editorAutocomplete`
 | `true`

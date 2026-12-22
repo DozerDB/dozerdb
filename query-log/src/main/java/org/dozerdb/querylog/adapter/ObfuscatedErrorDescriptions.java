@@ -38,8 +38,8 @@ final class ObfuscatedErrorDescriptions {
     private ObfuscatedErrorDescriptions() {}
 
     static String of(ErrorGqlStatusObject status) {
-        // LTS 5.26: ErrorGqlStatusObject has no obfuscatedStatusDescription() at 5.26.32, so the calendar line's first
-        // line is gone and the standard description always stands in.
+        // LTS 5.26: ErrorGqlStatusObject has no obfuscatedStatusDescription() on 5.26 (checked at 5.26.35), so the
+        // calendar line's first line is gone and the standard description always stands in.
         return standardDescription(status.gqlStatus());
     }
 

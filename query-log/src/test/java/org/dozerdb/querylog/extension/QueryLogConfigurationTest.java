@@ -48,7 +48,6 @@ class QueryLogConfigurationTest {
                 false,
                 false,
                 false,
-                false,
                 AnnotationDataFormat.JSON);
 
         assertThat(configuration.off()).isEqualTo(off);

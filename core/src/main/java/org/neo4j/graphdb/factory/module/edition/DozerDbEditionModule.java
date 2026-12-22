@@ -52,7 +52,6 @@ import org.neo4j.dbms.routing.*;
 import org.neo4j.dbms.systemgraph.CommunityTopologyGraphComponent;
 import org.neo4j.dbms.systemgraph.SystemDatabaseProvider;
 import org.neo4j.graphdb.factory.module.GlobalModule;
-import org.neo4j.internal.kernel.api.security.CommunitySecurityLog;
 import org.neo4j.io.device.DeviceMapper;
 import org.neo4j.kernel.api.security.SecurityModule;
 import org.neo4j.kernel.api.security.provider.NoAuthSecurityProvider;
@@ -62,7 +61,6 @@ import org.neo4j.kernel.impl.api.TransactionalProcessFactory;
 import org.neo4j.kernel.impl.factory.DbmsInfo;
 import org.neo4j.kernel.impl.factory.DefaultTransactionalProcessFactory;
 import org.neo4j.kernel.impl.pagecache.CommunityIOControllerService;
-import org.neo4j.kernel.impl.security.URIAccessRules;
 import org.neo4j.kernel.lifecycle.Lifecycle;
 import org.neo4j.kernel.lifecycle.LifecycleAdapter;
 import org.neo4j.logging.InternalLogProvider;
@@ -71,7 +69,6 @@ import org.neo4j.procedure.impl.ProcedureConfig;
 import org.neo4j.router.CommunityQueryRouterBootstrap;
 import org.neo4j.server.CommunityNeoWebServer;
 import org.neo4j.server.config.AuthConfigProvider;
-import org.neo4j.server.rest.repr.CommunityAuthConfigProvider;
 import org.neo4j.server.security.auth.CommunitySecurityModule;
 import org.neo4j.server.security.systemgraph.CommunityDefaultDatabaseResolver;
 import org.neo4j.ssl.config.SslPolicyLoader;
@@ -86,7 +83,8 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
     private final MapCachingDatabaseReferenceRepository databaseReferenceRepo;
     private final DeviceMapper deviceMapper;
     private final InternalLogProvider logProvider;
-    private final CommunitySecurityLog securityLog;
+    private final org.dozerdb.security.ProviderSecurityLog securityLog;
+    private final org.dozerdb.security.NativePolicy nativePolicy;
     protected DatabaseStateService databaseStateService;
     private Lifecycle defaultDatabaseInitializer = new LifecycleAdapter();
     private SystemGraphComponents systemGraphComponents;
@@ -98,9 +96,36 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
      * @param globalModule the global module providing shared infrastructure
      */
     public DozerDbEditionModule(GlobalModule globalModule) {
+        var hooks = org.dozerdb.security.KernelLifecycleIntegrity.verify();
+        globalModule
+                .getLogService()
+                .getInternalLogProvider()
+                .getLog(DozerDbEditionModule.class)
+                .info(
+                        "DozerDB lifecycle hooks verified: origin=%s loader=%s classes=%d manifestSHA256=%s",
+                        hooks.origin(), hooks.loader(), hooks.classes(), hooks.manifestSha256());
         Dependencies globalDependencies = globalModule.getGlobalDependencies();
+        var embedding = globalModule.getExternalDependencyResolver();
+        var lifecycle = embedding.containsDependency(org.dozerdb.security.AuthorizationLifecycle.class)
+                ? embedding.resolveDependency(org.dozerdb.security.AuthorizationLifecycle.class)
+                : org.dozerdb.security.AuthorizationLifecycle.NONE;
+        globalDependencies.satisfyDependency(lifecycle);
+        nativePolicy = new org.dozerdb.security.NativePolicy(lifecycle);
+        globalDependencies.satisfyDependency(
+                embedding.containsDependency(org.neo4j.dbms.database.DatabaseStoreInstrumentation.class)
+                        ? embedding.resolveDependency(org.neo4j.dbms.database.DatabaseStoreInstrumentation.class)
+                        : org.neo4j.dbms.database.DatabaseStoreInstrumentation.NONE);
         Config globalConfig = globalModule.getGlobalConfig();
+        org.dozerdb.security.HardenedConnectors.validate(globalConfig);
         LogService logService = globalModule.getLogService();
+        org.dozerdb.security.UnsupportedSecuritySettings.validate(
+                globalConfig, logService.getInternalLogProvider().getLog(DozerDbEditionModule.class));
+        // Before the usage reporter and the web server start, which read these settings then.
+        org.dozerdb.security.TelemetryDefaults.apply(globalConfig, logService.getUserLog(DozerDbEditionModule.class));
+        org.dozerdb.security.HardenedImports.applyBlocklistDefault(
+                globalConfig,
+                logService.getInternalLogProvider().getLog(DozerDbEditionModule.class),
+                logService.getUserLog(DozerDbEditionModule.class));
         this.globalModule = globalModule;
 
         this.sslPolicyLoader =
@@ -112,8 +137,18 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
         globalDependencies.satisfyDependency(createAuthConfigProvider(globalModule));
 
         logProvider = globalModule.getLogService().getInternalLogProvider();
-        securityLog = new CommunitySecurityLog(logProvider.getLog(CommunitySecurityModule.class));
-        globalDependencies.satisfyDependency(new URIAccessRules(securityLog, globalConfig));
+        // Kernel denial callbacks become bounded provider events; their diagnostic text is never logged. Neo4j's
+        // own warn and info lines go to the security logger as written.
+        securityLog = new org.dozerdb.security.ProviderSecurityLog(
+                logProvider.getLog(org.neo4j.logging.log4j.LoggerTarget.SECURITY_LOGGER.getTarget()));
+        globalDependencies.satisfyDependency(securityLog);
+        // DozerDB delta: the hardened profile limits the addresses and files an import can reach.
+        globalDependencies.satisfyDependency(org.dozerdb.security.HardenedImports.accessRules(
+                securityLog,
+                globalConfig,
+                embedding.containsDependency(org.dozerdb.security.HardenedImports.Resolver.class)
+                        ? embedding.resolveDependency(org.dozerdb.security.HardenedImports.Resolver.class)
+                        : java.net.InetAddress::getAllByName));
 
         identityModule = tryResolveOrCreate(
                         ServerIdentityFactory.class,
@@ -121,11 +156,29 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
                         DefaultIdentityModule::fromGlobalModule)
                 .create(globalModule);
         globalDependencies.satisfyDependency(identityModule);
+        nativePolicy.serverId(identityModule.serverId().uuid().toString());
+        nativePolicy.logs(
+                logProvider.getLog(org.dozerdb.security.NativePolicy.class),
+                logService.getUserLog(org.dozerdb.security.NativePolicy.class));
+        nativePolicy.authenticationEnabled(globalConfig.get(GraphDatabaseSettings.auth_enabled));
+        nativePolicy.nativeAuthentication(globalConfig
+                .get(org.neo4j.configuration.DozerDbSettings.authentication_providers)
+                .contains("native"));
+        // Policy changes, privileged actions and refusals are written to the security log as they happen.
+        var evidenceLog = new org.dozerdb.security.SecurityEvidenceLog(
+                logProvider.getLog(org.neo4j.logging.log4j.LoggerTarget.SECURITY_LOGGER.getTarget()),
+                logProvider.getLog(org.dozerdb.security.SecurityEvidenceLog.class));
+        evidenceLog.serverId(identityModule.serverId().uuid().toString());
+        globalDependencies.satisfyDependency(evidenceLog);
+        nativePolicy.evidenceLog(evidenceLog);
 
         deviceMapper = DeviceMapper.UNKNOWN_MAPPER;
         globalDependencies.satisfyDependency(deviceMapper);
 
-        connectionTracker = globalDependencies.satisfyDependency(createConnectionTracker());
+        // DozerDB delta: the tracker every connector reports its connections to also makes each HTTP/1.1 connection
+        // compare header values exactly, before the connection reads its first request (see the class).
+        connectionTracker = globalDependencies.satisfyDependency(
+                new org.dozerdb.security.ExactHeaderConnections(createConnectionTracker()));
         databaseReferenceRepo = globalDependencies.satisfyDependency(new MapCachingDatabaseReferenceRepository());
     }
 
@@ -176,7 +229,7 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
         final var databaseLifecycles = new MultiDatabaseLifecycleService(
                 multiDatabaseManager,
                 databaseRepository,
-                globalModule.getGlobalConfig().get(initial_default_database),
+                defaultDatabaseName(),
                 globalModule.getLogService().getInternalLogProvider());
         databaseStateService = new CommunityDatabaseStateService(databaseRepository);
 
@@ -319,7 +372,10 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
     /** {@inheritDoc} */
     @Override
     protected AuthConfigProvider createAuthConfigProvider(GlobalModule globalModule) {
-        return new CommunityAuthConfigProvider();
+        // Browser reads the configured single sign-on providers from discovery.
+        return new org.dozerdb.security.OidcDiscovery(
+                globalModule.getGlobalConfig(),
+                globalModule.getLogService().getUserLog(org.dozerdb.security.OidcDiscovery.class));
     }
 
     /** {@inheritDoc} */
@@ -388,6 +444,23 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
                 globalModule.getOtherMemoryPool().getPoolMemoryTracker());
 
         systemGraphComponentsBuilder.register(communityComponent);
+        if (config.get(GraphDatabaseSettings.auth_enabled)) {
+            var external = globalModule.getExternalDependencyResolver();
+            nativePolicy.migration(new org.dozerdb.security.SecurityMigration(
+                    CommunitySecurityModule.getInitialUserRepositoryFile(config).getParent(),
+                    external.containsDependency(org.dozerdb.security.SecurityMigration.Barrier.class)
+                            ? external.resolveDependency(org.dozerdb.security.SecurityMigration.Barrier.class)
+                            : org.dozerdb.security.SecurityMigration.Barrier.NONE,
+                    logProvider.getLog(org.dozerdb.security.SecurityMigration.class),
+                    config.get(org.neo4j.configuration.DozerDbSettings.security_hardened)));
+            nativePolicy.hardened(config.get(org.neo4j.configuration.DozerDbSettings.security_hardened));
+            systemGraphComponentsBuilder.register(nativePolicy);
+        }
+        // Also with authentication disabled: no login is admitted and no policy is enforced, yet a client can still
+        // change users, roles and privileges, and those changes are recorded, attributed to no user.
+        globalModule
+                .getTransactionEventListeners()
+                .registerTransactionEventListener(SYSTEM_DATABASE_NAME, nativePolicy.evidenceListener());
         globalModule.getGlobalDependencies().satisfyDependency(communityComponent);
     }
 
@@ -411,7 +484,6 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
      * @return the configured security provider
      */
     private SecurityProvider makeSecurityModule(GlobalModule globalModule) {
-        globalModule.getGlobalDependencies().satisfyDependency(CommunitySecurityLog.NULL_LOG);
         if (globalModule.getGlobalConfig().get(GraphDatabaseSettings.auth_enabled)) {
             SecurityModule securityModule = new CommunitySecurityModule(
                     globalModule.getLogService(),
@@ -419,14 +491,90 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
                     globalModule.getGlobalDependencies(),
                     securityLog);
             securityModule.setup();
-            return securityModule;
+            var external = globalModule.getExternalDependencyResolver();
+            var providerSink = external.containsDependency(org.dozerdb.security.ProviderEvents.Sink.class)
+                    ? external.resolveDependency(org.dozerdb.security.ProviderEvents.Sink.class)
+                    : org.dozerdb.security.ProviderEvents.securityLog(
+                            logProvider.getLog(org.neo4j.logging.log4j.LoggerTarget.SECURITY_LOGGER.getTarget()));
+            var events = new org.dozerdb.security.ProviderEvents(
+                    providerSink,
+                    identityModule.serverId().uuid().toString(),
+                    globalModule
+                            .getGlobalConfig()
+                            .get(org.neo4j.configuration.DozerDbSettings.log_successful_authentication),
+                    globalModule
+                            .getGlobalConfig()
+                            .get(org.neo4j.configuration.DozerDbSettings.authentication_event_queue_capacity));
+            securityLog.events(events);
+            globalModule.getGlobalDependencies().satisfyDependency(events);
+            globalModule.getGlobalLife().add(events);
+            try {
+                var procedures = globalModule
+                        .getGlobalDependencies()
+                        .resolveDependency(org.neo4j.kernel.api.procedure.GlobalProcedures.class);
+                // Unsafe: provider-event health is security evidence, so a sandboxed plugin may not receive it. The
+                // built-in procedure is registered with full access; an unrestricted plugin is the operator's choice.
+                procedures.registerComponent(
+                        org.dozerdb.security.ProviderEvents.HealthSource.class, context -> events::health, false);
+                procedures.registerProcedure(org.dozerdb.security.AuthenticationHealthProcedure.class);
+            } catch (org.neo4j.internal.kernel.api.exceptions.ProcedureException failure) {
+                throw new IllegalStateException("Cannot register authentication evidence health", failure);
+            }
+            var nativeProvider = new org.dozerdb.security.NativeSecurityProvider(
+                    securityModule, nativePolicy, defaultDatabaseName(), events);
+            var configured = new org.dozerdb.security.OidcSecurityProvider(
+                    globalModule.getGlobalConfig(),
+                    nativeProvider,
+                    nativePolicy,
+                    defaultDatabaseName(),
+                    events,
+                    logProvider.getLog(org.dozerdb.security.OidcSecurityProvider.class));
+            globalModule.getGlobalLife().add(configured);
+            return configured;
         }
+        String warning = "Authentication is disabled (dbms.security.auth_enabled=false): every client that reaches a"
+                + " connector has full access without logging in. Changes to users, roles and privileges are"
+                + " written to the security log attributed to '"
+                + org.dozerdb.security.NativePolicy.AUTHENTICATION_DISABLED_ACTOR + "'.";
+        var securityLogger = logProvider.getLog(org.neo4j.logging.log4j.LoggerTarget.SECURITY_LOGGER.getTarget());
+        logProvider.getLog(DozerDbEditionModule.class).warn(warning);
+        globalModule.getLogService().getUserLog(DozerDbEditionModule.class).warn(warning);
+        securityLogger.warn(warning);
         return NoAuthSecurityProvider.INSTANCE;
+    }
+
+    /**
+     * The default database's name as the system database and every {@code NamedDatabaseId} hold it. The setting
+     * keeps the case it was written in, so its value is never compared with a database's name or handed on as one.
+     */
+    private String defaultDatabaseName() {
+        return new NormalizedDatabaseName(globalModule.getGlobalConfig().get(initial_default_database)).name();
     }
 
     /** {@inheritDoc} */
     @Override
     public void createDefaultDatabaseResolver(SystemDatabaseProvider systemDatabaseProvider) {
+        if (globalModule.getGlobalConfig().get(GraphDatabaseSettings.auth_enabled)) {
+            var fallback = defaultDatabaseName();
+            // NativePolicy validates the stored home. Resolve the database against the current catalog each time.
+            // A home database that does not exist takes no effect until it is created, as in Neo4j (its
+            // notification HOME_DATABASE_NOT_PRESENT says so): the session opens the default database meanwhile.
+            this.defaultDatabaseResolver = new org.neo4j.kernel.database.DefaultDatabaseResolver() {
+                @Override
+                public String defaultDatabase(String username) {
+                    if (username == null || username.isEmpty()) return fallback;
+                    String home = nativePolicy.homeDatabase(username, fallback);
+                    return home.equals(fallback)
+                                    || databaseReferenceRepo.getByAlias(home).isPresent()
+                            ? home
+                            : fallback;
+                }
+
+                @Override
+                public void clearCache() {}
+            };
+            return;
+        }
         var defaultDatabaseResolver =
                 new CommunityDefaultDatabaseResolver(globalModule.getGlobalConfig(), systemDatabaseProvider);
         globalModule
@@ -438,16 +586,23 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
     /** {@inheritDoc} */
     @Override
     public BoltGraphDatabaseManagementServiceSPI createBoltDatabaseManagementServiceProvider() {
-        return globalModule.getGlobalDependencies().resolveDependency(BoltGraphDatabaseManagementServiceSPI.class);
+        // Bolt, the HTTP API and the Query API share the transaction manager built from this service.
+        return new org.dozerdb.bolt.DropSafeBoltDatabaseService(
+                globalModule.getGlobalDependencies().resolveDependency(BoltGraphDatabaseManagementServiceSPI.class));
     }
 
     /**
-     * Creates the default transactional process factory for commit processing.
+     * The transactional process factory for commit processing: the one the embedding code supplied as an
+     * external dependency, if any, otherwise Neo4j's default.
      *
      * @return the commit process factory
      */
     protected TransactionalProcessFactory createCommitProcessFactory() {
-        return new DefaultTransactionalProcessFactory();
+        // Trusted embedding/test dependency, as the clock is: no setting, procedure or client can supply it.
+        return tryResolveOrCreate(
+                TransactionalProcessFactory.class,
+                globalModule.getExternalDependencyResolver(),
+                DefaultTransactionalProcessFactory::new);
     }
 
     /** {@inheritDoc} */
@@ -462,7 +617,7 @@ public class DozerDbEditionModule extends AbstractEditionModule implements Defau
                 globalModule.getLogService(),
                 databaseRepository,
                 databaseReferenceRepo,
-                CommunitySecurityLog.NULL_LOG);
+                securityLog);
         globalModule
                 .getGlobalDependencies()
                 .satisfyDependency(queryRouterBootstrap.bootstrapServices(databaseManagementService));

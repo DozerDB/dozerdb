@@ -37,8 +37,8 @@ public final class TransactionFieldMapRenderer {
         fields.put("event", eventOf(entry.kind()));
         fields.put("transactionId", entry.transactionId());
         putIfPresent(fields, "database", entry.database());
-        putIfPresent(fields, "executingUser", entry.executingUser());
-        putIfPresent(fields, "authenticatedUser", entry.authenticatedUser());
+        putIfPresent(fields, "executingUser", Rendering.name(entry.executingUser()));
+        putIfPresent(fields, "authenticatedUser", Rendering.name(entry.authenticatedUser()));
         if (entry.failed()) {
             putIfPresent(fields, "failureReason", entry.failureReason());
         }

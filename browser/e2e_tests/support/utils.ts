@@ -3,6 +3,11 @@
 export const isEnterpriseEdition = (): boolean =>
   Cypress.config('serverEdition') === 'enterprise'
 
+// DozerDB reports the enterprise edition but has no composite databases or aliases.
+// Pass --env composite-and-aliases=true to test a server that has them.
+export const supportsCompositeAndAliases = (): boolean =>
+  isEnterpriseEdition() && Cypress.env('composite-and-aliases') === true
+
 export const isAura = (): boolean =>
   Cypress.config('serverEdition').startsWith('aura')
 

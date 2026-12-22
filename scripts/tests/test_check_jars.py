@@ -251,6 +251,14 @@ class PluginContentsTests(SyntheticJarTestCase):
     def test_the_shade_of_the_five_modules_passes(self):
         self.check(shaded(*self.MODULES))
 
+    def test_a_plugin_that_shaded_another_build_s_browser_fails(self):
+        # Checkouts that share a Maven repository: the shade took a Browser JAR other than this checkout's build.
+        plugin = shaded(*self.MODULES)
+        name = next(entry for entry in BROWSER if entry.startswith('browser/') and not entry.endswith('/'))
+        plugin[name] = b'another checkout\'s Browser'
+        with self.assertRaisesRegex(AssertionError, f'Shade lost or changed {name}'):
+            self.check(plugin)
+
     def test_a_plugin_without_the_query_log_classes_fails(self):
         plugin = {name: data for name, data in shaded(*self.MODULES).items()
                   if not name.startswith('org/dozerdb/querylog/')}
@@ -280,6 +288,58 @@ class PluginContentsTests(SyntheticJarTestCase):
         plugin['META-INF/LICENSE.txt'] = QUERY_LOG['META-INF/LICENSE.txt']
         with self.assertRaisesRegex(AssertionError, 'META-INF/LICENSE.txt'):
             self.check(plugin)
+
+
+class BrowserSecretTests(SyntheticJarTestCase):
+    """The packaged Browser is public: it must hold no credential. The check reads every entry of the Browser JAR and
+    fails for a signed token, a private key or a client secret with a literal value, and when it read no script."""
+    SCRIPT = 'browser/app-0a1b2c.bundle.js'
+    # The marker is put together here so that this file holds no line that reads as key material.
+    MARKER = b'-----BEGIN ' + b'PRIVATE KEY-----'
+    CLEAN = (b'function token(e){return"client_secret"in e?refuse(e):fetch(e.token_endpoint,{body:new URLSearchParams('
+             b'{grant_type:"authorization_code",code_verifier:e.verifier})})}'
+             b'var PEM="' + MARKER + b'";var prefix="eyJ";')
+    TOKEN = b'.'.join((b'eyJhbGciOiJSUzI1NiIsInR5cCI6ImF0K2p3dCJ9', b'eyJpc3MiOiJodHRwczovL2lkcC5leGFtcGxlIn0',
+                       b'c2lnbmF0dXJlLXNpZ25hdHVyZS1zaWduYXR1cmU'))
+    KEY = (MARKER + b'\n' + b'QUJDREVGR0hJSktMTU5PUFFSU1RVVldYWVowMTIzNDU2Nzg5YWJjZGVm' * 2
+           + b'\n-----END ' + b'PRIVATE KEY-----')
+
+    def findings(self, entries):
+        return check_jars.browser_secrets(self.jar('browser', entries))
+
+    def check(self, entries):
+        return check_jars.check_browser_secrets(self.jar('browser', entries))
+
+    def test_a_bundle_that_only_names_the_parameter_and_the_markers_passes(self):
+        entries = {self.SCRIPT: self.CLEAN, 'browser/index.html': b'<html></html>',
+                   'browser/logo.png': b'\x89PNG\x00'}
+        self.assertEqual(self.findings(entries), [])
+        self.assertEqual(self.check(entries), 4)  # the three entries and the manifest the helper writes
+
+    def test_a_signed_token_in_a_script_is_found_by_entry_and_kind_without_its_value(self):
+        found = self.findings({self.SCRIPT: self.CLEAN + b'var t="' + self.TOKEN + b'";'})
+        self.assertEqual(found, [(self.SCRIPT, 'signed token')])
+
+    def test_a_private_key_is_found(self):
+        self.assertEqual(self.findings({self.SCRIPT: self.CLEAN, 'browser/assets/key.pem': self.KEY}),
+                         [('browser/assets/key.pem', 'private key')])
+
+    def test_a_client_secret_with_a_literal_value_is_found_in_every_spelling(self):
+        for text in (b'{client_id:"dozerdb-browser",client_secret:"s3cr3t-value-0001"}',
+                     b'{"client_secret": "s3cr3t-value-0001"}',
+                     b"body='client_secret=s3cr3t-value-0001&grant_type=x'",
+                     b"clientSecret='s3cr3t-value-0001'"):
+            self.assertEqual(self.findings({self.SCRIPT: self.CLEAN + text}), [(self.SCRIPT, 'client secret')], text)
+
+    def test_a_finding_fails_the_check_and_does_not_print_the_value(self):
+        with self.assertRaises(AssertionError) as raised:
+            self.check({self.SCRIPT: self.CLEAN + b'x={client_secret:"s3cr3t-value-0001"}'})
+        self.assertIn(self.SCRIPT, str(raised.exception))
+        self.assertNotIn('s3cr3t-value-0001', str(raised.exception))
+
+    def test_a_browser_jar_without_a_script_fails_instead_of_passing_unread(self):
+        with self.assertRaisesRegex(AssertionError, 'no Browser script'):
+            self.check({'browser/index.html': b'<html></html>'})
 
 
 if __name__ == '__main__':

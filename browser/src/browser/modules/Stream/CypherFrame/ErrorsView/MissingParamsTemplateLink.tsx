@@ -32,16 +32,13 @@ type MissingParamsTemplateLinkProps = {
   error: BrowserError
   params: Record<string, unknown>
   setEditorContent: (cmd: string) => void
-  onTemplateHelpMessageClick: () => void
 }
 export const MissingParamsTemplateLink = ({
   setEditorContent,
   params,
-  error,
-  onTemplateHelpMessageClick
+  error
 }: MissingParamsTemplateLinkProps): JSX.Element => {
   const handleTemplateHelpMessageClick = (): void => {
-    onTemplateHelpMessageClick()
     const missingParams = getMissingParams(error.message)
     const template = getSettingMissingParamsTemplate(missingParams, params)
     setEditorContent(template)

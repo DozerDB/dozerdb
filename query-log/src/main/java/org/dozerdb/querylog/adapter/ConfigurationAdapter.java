@@ -22,14 +22,16 @@ import org.neo4j.configuration.SettingChangeListener;
 import org.neo4j.graphdb.config.Setting;
 
 /**
- * Reads the eleven {@code db.logs.query.*} settings out of Neo4j's {@link Config} into a {@link QueryLogConfiguration}
+ * Reads ten {@code db.logs.query.*} settings out of Neo4j's {@link Config} into a {@link QueryLogConfiguration}
  * and follows their changes. The settings are Community's own declarations in {@link GraphDatabaseSettings}, every one
  * of them dynamic, so the module declares none and the Operations Manual's description of each applies unchanged;
- * {@code db.track_query_cpu_time} is not read, because the query snapshot's CPU time is simply empty when it is off.
+ * {@code db.track_query_cpu_time} is not read, because the query snapshot's CPU time is simply empty when it is off,
+ * and neither is {@code db.logs.query.obfuscate_literals}, because Neo4j applies it to the obfuscated text the query
+ * snapshot carries.
  *
  * <p>One {@link SettingChangeListener} per setting is added in {@link #register} and removed in {@link #unregister};
  * each change rebuilds the whole record from the configuration, which already holds the new value when a listener
- * runs, so the extension always sees a consistent set of eleven values. The two Neo4j enums are translated by name
+ * runs, so the extension always sees a consistent set of ten values. The two Neo4j enums are translated by name
  * into the module's own, so that no Neo4j type leaves this package.
  */
 public final class ConfigurationAdapter implements DynamicConfiguration {
@@ -54,7 +56,6 @@ public final class ConfigurationAdapter implements DynamicConfiguration {
                 config.get(GraphDatabaseSettings.log_queries_transaction_threshold),
                 config.get(GraphDatabaseSettings.log_queries_parameter_logging_enabled),
                 config.get(GraphDatabaseSettings.query_log_max_parameter_length),
-                config.get(GraphDatabaseSettings.log_queries_obfuscate_literals),
                 config.get(GraphDatabaseSettings.log_queries_obfuscate_errors),
                 config.get(GraphDatabaseSettings.log_queries_query_plan),
                 config.get(GraphDatabaseSettings.log_queries_early_raw_logging_enabled),
@@ -70,7 +71,6 @@ public final class ConfigurationAdapter implements DynamicConfiguration {
         follow(GraphDatabaseSettings.log_queries_transaction_threshold, onChange);
         follow(GraphDatabaseSettings.log_queries_parameter_logging_enabled, onChange);
         follow(GraphDatabaseSettings.query_log_max_parameter_length, onChange);
-        follow(GraphDatabaseSettings.log_queries_obfuscate_literals, onChange);
         follow(GraphDatabaseSettings.log_queries_obfuscate_errors, onChange);
         follow(GraphDatabaseSettings.log_queries_query_plan, onChange);
         follow(GraphDatabaseSettings.log_queries_early_raw_logging_enabled, onChange);

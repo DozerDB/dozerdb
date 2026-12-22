@@ -35,7 +35,8 @@ import org.neo4j.harness.Neo4j;
  * change at runtime, each set on the kernel's live configuration (the way {@code dbms.setConfigValue} sets it):
  * {@code db.logs.query.max_parameter_length} cuts each value inside the value, {@code parameter_logging_enabled=false}
  * drops the segment, {@code obfuscate_literals} replaces the literals of a query's text once its cached compilation is
- * cleared (the manual's {@code CALL db.clearQueryCaches()}), a password is masked at every setting, and
+ * cleared (the manual's {@code CALL db.clearQueryCaches()}), a password in a statement that parses is obfuscated at
+ * every setting (a statement with no obfuscated text fails closed: {@link WithheldEntryIT}), and
  * {@code obfuscate_errors} writes the failed-query entry with the obfuscated status description and no stack trace.
  * Every test restores the default it changed, so the tests run in any order on one server.
  */
@@ -167,12 +168,12 @@ class ParametersAndObfuscationIT {
     }
 
     @Test
-    void aPasswordInAUserManagementStatementIsMaskedAtEverySetting() {
+    void aPasswordInAUserManagementStatementIsObfuscatedAtEverySetting() {
         String password = "topsecret-" + UUID.randomUUID();
         String literalStatement = "CREATE USER alice SET PASSWORD '" + password + "' CHANGE NOT REQUIRED";
         runOnSystem(literalStatement, Map.of());
-        String masked = queryLog.awaitEntryContaining("CREATE USER alice SET PASSWORD ");
-        assertThat(masked).contains("CREATE USER alice SET PASSWORD ****** CHANGE NOT REQUIRED");
+        String obfuscated = queryLog.awaitEntryContaining("CREATE USER alice SET PASSWORD ");
+        assertThat(obfuscated).contains("CREATE USER alice SET PASSWORD ****** CHANGE NOT REQUIRED");
 
         String parameterStatement = "CREATE USER bob SET PASSWORD $pw CHANGE NOT REQUIRED";
         runOnSystem(parameterStatement, Map.of("pw", password));
@@ -181,7 +182,7 @@ class ParametersAndObfuscationIT {
         QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_literals, true);
         try {
             runOnSystem("CREATE USER carol SET PASSWORD '" + password + "' CHANGE NOT REQUIRED", Map.of());
-            // The user name is a literal too, so obfuscate_literals masks it with the password.
+            // The user name is a literal too, so obfuscate_literals obfuscates it with the password.
             queryLog.awaitEntryContaining("CREATE USER ****** SET PASSWORD ****** CHANGE NOT REQUIRED");
         } finally {
             QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_literals, false);
@@ -194,23 +195,21 @@ class ParametersAndObfuscationIT {
 
     @Test
     void underObfuscateErrorsTheFailedQueryEntryCarriesTheObfuscatedDescriptionAndNoStackTrace() {
+        // A statement that parses and fails while running, so obfuscate_errors decides its failure part (a statement
+        // refused in parsing or semantic analysis fails closed whatever the setting: WithheldEntryIT).
         QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, true);
         try {
-            String query = "MATCH (n) RETURN obfuscatedErrorVariable";
+            String query = "UNWIND [0] AS zero RETURN 1 / zero AS obfuscatedErrorDivision";
             try (Session session = driver.session()) {
                 assertThatThrownBy(() -> session.run(query).consume()).isInstanceOf(ClientException.class);
             }
-            String entry = queryLog.awaitEntryContaining(query);
-            // Neo4j 5.26 raises "Variable not defined" without a GQL status of its own: the router reports the default
-            // status, whose standard description stands in.
-            String description = RouterRaisedError.onTheRunningLine()
-                    ? RouterRaisedError.standardDescription()
-                    : "error: syntax error or access rule violation - invalid syntax";
+            String entry = queryLog.awaitEntryWhere(
+                    "the failed-query entry", candidate -> candidate.contains(" ERROR ") && candidate.contains(query));
             assertThat(entry)
                     .as("one line, no stack trace, the obfuscated description last: %s", entry)
                     .doesNotContain("\n")
                     .matches(Pattern.compile("^\\S+ \\S+ ERROR id:\\d+ - .* - " + Pattern.quote(query)
-                            + " - \\{\\} - runtime=null - \\{\\} - " + Pattern.quote(description) + "$"));
+                            + " - \\{\\} - runtime=\\w+ - \\{\\} - error: [^\n]+$"));
         } finally {
             QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_obfuscate_errors, false);
         }
@@ -235,7 +234,7 @@ class ParametersAndObfuscationIT {
         return sentinel;
     }
 
-    /** A sentinel for a server obfuscating literals: its {@code 1} is masked too, so the wait is on its alias. */
+    /** A sentinel for a server obfuscating literals: its {@code 1} is obfuscated too, so the wait is on its alias. */
     private static String aliasSentinel() {
         return "sentinel_" + UUID.randomUUID().toString().replace("-", "");
     }

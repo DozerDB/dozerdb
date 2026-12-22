@@ -5,8 +5,11 @@ and the exact contents of the shaded plugin.
 The metrics artifact must hold the module's own output plus Dropwizard Metrics relocated under
 org/dozerdb/metrics/shaded/ and nothing else; the procedures and query-log artifacts their own output and nothing else,
 each with one service file (its extension factory); the plugin must hold exactly core, metrics, procedures, query log
-and Browser."""
+and Browser. The Browser JAR, which is served to every client, must hold no signed token, private key or client
+secret value in any entry, and a Browser JAR without scripts fails instead of passing unread."""
 from pathlib import Path
+import re
+import runpy
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile
 
@@ -177,6 +180,29 @@ def check_plugin(sources, p, pn):
     for name, providers in services.items():
         assert service_lines(p.read(name)) == providers, f'Shade did not merge every provider of {name}'
 
+# What the packaged Browser must never hold, by kind: it is served to everyone who reaches the HTTP connector. The
+# parameter's name alone and a bare PEM marker are code; a value after them is a credential.
+BROWSER_SECRETS = (
+    ('signed token', re.compile(rb'eyJ[A-Za-z0-9_-]{16,}\.eyJ[A-Za-z0-9_-]{16,}\.[A-Za-z0-9_-]{16,}')),
+    ('private key', re.compile(rb'-----BEGIN (?:[A-Z]+ )*PRIVATE KEY-----(?:\\[rn]|\s)*[A-Za-z0-9+/]{40,}')),
+    ('client secret', re.compile(rb'(?i)client_?secret["\']?\s*[:=]\s*["\']?[A-Za-z0-9+/_.~-]{8,}')),
+)
+
+def browser_secrets(b):
+    """Every (entry, kind) of the Browser JAR whose bytes hold a credential of BROWSER_SECRETS; never its value."""
+    return [(name, kind) for name in sorted(b.namelist()) if not name.endswith('/')
+            for data in (b.read(name),) for kind, pattern in BROWSER_SECRETS if pattern.search(data)]
+
+def check_browser_secrets(b):
+    """Fail for a credential in the Browser JAR, and for a JAR whose scripts were not there to read; the number of
+    entries read otherwise."""
+    names = [name for name in b.namelist() if not name.endswith('/')]
+    assert any(name.startswith('browser/') and name.endswith('.js') for name in names), \
+        'no Browser script was read: the Browser JAR holds none'
+    found = browser_secrets(b)
+    assert not found, f'Browser JAR holds credential material: {found}'
+    return len(names)
+
 def main():
     core, metrics, procedures, query_log, browser, plugin = map(artifact, ('core', 'metrics', 'procedures', 'query-log', 'browser', 'plugin'))
     with ZipFile(core) as c, ZipFile(metrics) as m, ZipFile(procedures) as r, ZipFile(query_log) as q, ZipFile(browser) as b, \
@@ -193,14 +219,18 @@ def main():
         for name in ('index.html', 'LICENSE', 'LICENSES.txt', 'NOTICE.txt'):
             assert f'browser/{name}' in bn, f'Browser missing {name}'
         assert any(n.startswith('browser/app-') and n.endswith('.js') for n in bn)
+        scanned = check_browser_secrets(b)
         check_version_resource(c, VERSION_TEMPLATE.read_bytes())
         check_metrics(m, mn)
         check_procedures(r, rn)
         check_query_log(q, qn)
         check_plugin((c, m, r, q, b), p, pn)
-    print(f'PASS: core services/classes, core version resource {VERSION}, metrics artifact (own output plus relocated Dropwizard, services, notice), '
-          f'procedures and query-log artifacts (own output, one service file each), Browser assets/notices, and exact '
+    print(f'PASS: core services/classes, core version resource {VERSION}, '
+          'metrics artifact (own output plus relocated Dropwizard, services, notice), '
+          'procedures and query-log artifacts (own output, one service file each), '
+          f'Browser assets/notices with no credential material in {scanned} entries, and exact '
           f'shaded contents: {plugin}')
+    runpy.run_path(str(ROOT / 'scripts/kernel-lifecycle.py'))['parity'](ROOT)
 
 if __name__ == '__main__':
     main()

@@ -114,7 +114,11 @@ module.exports = [
       path.resolve(helpers.browserPath, 'components'),
       path.resolve(helpers.browserPath, 'modules')
     ],
-    use: ['style-loader', 'css-loader']
+    use: [
+      'style-loader',
+      'css-loader',
+      path.resolve(__dirname, 'strip-remote-imports-loader.js')
+    ]
   },
   {
     test: /\.svg$/,

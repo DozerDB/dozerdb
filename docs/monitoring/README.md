@@ -5,7 +5,7 @@ inventory and the settings declaration, and the query log block by scripts/query
 field inventory. Change those sources and run the scripts; do not edit the blocks. -->
 
 <!-- BEGIN GENERATED: version -->
-This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.33` (`5.26.33-<dozerdb-version>`).
+This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.35` (`5.26.35-<dozerdb-version>`).
 <!-- END GENERATED: version -->
 
 DozerDB provides the metrics that the Neo4j Operations Manual documents for Neo4j
@@ -80,8 +80,8 @@ rows and the shapes.
 <!-- BEGIN GENERATED: query-log-tier-summary -->
 | Tier | Settings | Fields and segments | Meaning |
 | --- | --- | --- | --- |
-| Compatible | 10 | 20 | The Operations Manual's description holds on DozerDB unchanged: the same name, default, placement and value. |
-| Partial | 1 | 15 | Honoured or written with a recorded difference: a shape the manual leaves open and DozerDB defined, or a value this release line cannot supply the same way. The reason is in the Note column and the shape under [Shapes DozerDB defines](query-log-compatibility.md#shapes-dozerdb-defines). |
+| Compatible | 10 | 16 | The Operations Manual's description holds on DozerDB unchanged: the same name, default, placement and value. |
+| Partial | 1 | 19 | Honoured or written with a recorded difference: a shape the manual leaves open and DozerDB defined, or a value this release line cannot supply the same way. The reason is in the Note column and the shape under [Shapes DozerDB defines](query-log-compatibility.md#shapes-dozerdb-defines). |
 | Unsupported | 1 | 0 | Not read although DozerDB could read it, with the reason recorded. |
 | Not applicable | 0 | 1 | A value that does not exist on this release line, which DozerDB therefore never writes. |
 | **All documented** | **12** | **36** | |

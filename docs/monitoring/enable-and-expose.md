@@ -5,7 +5,7 @@ inventory and the settings declaration. Change those sources and run the script;
 settings table is checked against the declaration by the same script. -->
 
 <!-- BEGIN GENERATED: version -->
-This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.33` (`5.26.33-<dozerdb-version>`).
+This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.35` (`5.26.35-<dozerdb-version>`).
 <!-- END GENERATED: version -->
 
 Neo4j's pages *Enable metrics logging* (Operations Manual 5)

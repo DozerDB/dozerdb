@@ -25,22 +25,11 @@ const DEFAULT_INTEGRATION_POINT = (window as any).neo4jDesktopApi
 
 function DesktopApi({
   integrationPoint = DEFAULT_INTEGRATION_POINT,
-  setEventMetricsCallback,
   ...rest
 }: any) {
   const getKerberosTicket =
     (integrationPoint && integrationPoint.getKerberosTicket) || undefined
 
-  if (
-    setEventMetricsCallback &&
-    integrationPoint &&
-    integrationPoint.sendMetrics
-  ) {
-    const takeMetrics = ({ category, label, data }: any) => {
-      integrationPoint.sendMetrics(category, label, data)
-    }
-    setEventMetricsCallback(takeMetrics)
-  }
   useEffect(() => {
     async function mountEvent() {
       if (integrationPoint && integrationPoint.getContext) {

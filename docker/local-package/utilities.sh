@@ -1,4 +1,9 @@
 # Adapted from docker-image-src/common/utilities.sh of Neo4j's Docker image, https://github.com/neo4j/docker-neo4j.
+#
+# Modifications Copyright (c) DozerDB
+# https://dozerdb.org
+#
+# DozerDB adds the root-group hint to the permissions advice and is_mount_point.
 
 function running_as_root
 {
@@ -30,6 +35,12 @@ function containsElement
   return 1
 }
 
+function is_mount_point
+{
+    # DozerDB: whether a directory is a mount point of this container (a volume or a bind mount).
+    awk -v path="${1}" '$5 == path { found = 1 } END { exit !found }' /proc/self/mountinfo
+}
+
 function is_writable
 {
     ${exec_cmd} test -w "${1}"
@@ -48,6 +59,8 @@ Hints to solve the issue:
 2) Pass the folder owner's user ID and group ID to docker run, so that docker runs as that user.
 If the folder is owned by the current user, this can be done by adding this flag to your docker run command:
   --user=\$(id -u):\$(id -g)
+3) To use the image's own folders or a new Docker volume, add the root group (--group-add 0, or --user=<uid>:0):
+those folders are writable by the neo4j user and the root group, not by every user.
        "
     exit 1
 }

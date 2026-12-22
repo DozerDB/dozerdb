@@ -4,8 +4,10 @@
 Thumbs.db
 Desktop.ini
 
-# Checkout-local tools, downloads, build staging, and Nx state
+# Tools, downloads, the Maven repository, logs and Nx state; .build may be shared between checkouts, and
+# .build-local is the build state of this checkout alone (scripts/checkout.py)
 /.build/
+/.build-local/
 /.nx/
 
 # Dependencies and generated build/test output at any depth

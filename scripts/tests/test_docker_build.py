@@ -23,15 +23,28 @@ image = "graphstack/dozerdb:5.26.32-1.0.0"
 docker_series = "5.26"
 local_image = "dozerdb:lts-local"
 gds_version = "2.13.14"
+java_minimum = "21.0.13.1+2"
+security_acceptance = false
 
 [checks]
 jars = true
+java-runtime = false
 smoke-plugin = true
 smoke-distribution = true
 smoke-docker = true
 metrics = false
 query-log = true
+secure-connectors = true
+recovery = true
+oidc-fixture = true
+oidc-java = true
+oidc-browser = true
+oidc-http = true
+oidc-lifecycle = true
 docker-plugins = true
+plugin-authorization = true
+sso-quickstart = true
+outgoing-traffic = true
 stack-metrics = false
 cypher-flow = true
 browser-flow = true
@@ -53,8 +66,8 @@ class BuildCommandTests(unittest.TestCase):
         self.manifest = pathlib.Path(directory.name) / 'release-line.toml'
         self.manifest.write_text(MANIFEST)
 
-    def parse(self, *argv, config=PINS):
-        return docker_build.parse_args(list(argv), self.manifest, config)
+    def parse(self, *argv, config=PINS, environ=None):
+        return docker_build.parse_args(list(argv), self.manifest, config, environ or {})
 
     def test_default_builds_a_local_image_tagged_with_the_version_and_the_line(self):
         command = docker_build.build_command(self.parse(), 'dozerdb-5.26.32-1.0.0-unix.tar.gz')
@@ -83,6 +96,36 @@ class BuildCommandTests(unittest.TestCase):
         self.manifest.unlink()
         self.assertEqual(tags(docker_build.build_command(self.parse('--tag', 'dozerdb:amd64'), 'x.tar.gz')),
                          ['dozerdb:amd64'])
+
+    def test_the_environment_names_one_tag_of_its_own_for_a_local_build(self):
+        args = self.parse(environ={'DOZERDB_LOCAL_IMAGE': 'dozerdb:lts-run-7'})
+        self.assertEqual(tags(docker_build.build_command(args, 'x.tar.gz')), ['dozerdb:lts-run-7'])
+
+    def test_an_empty_variable_leaves_the_tags_of_the_manifest(self):
+        args = self.parse(environ={'DOZERDB_LOCAL_IMAGE': ''})
+        self.assertEqual(tags(docker_build.build_command(args, 'x.tar.gz')),
+                         ['dozerdb:5.26.32-1.0.0-local', 'dozerdb:lts-local'])
+
+    def test_the_tag_of_the_environment_still_needs_a_manifest_that_agrees_with_the_archive(self):
+        with self.assertRaises(SystemExit) as raised:
+            self.parse(config={'tag': '5.26.32', 'dozerdbVersion': '1.0.1', 'distributionVersion': '5.26.32-1.0.1'},
+                       environ={'DOZERDB_LOCAL_IMAGE': 'dozerdb:lts-run-7'})
+        self.assertIn('dozerdb_version: 1.0.0, but distribution/config.json has dozerdbVersion 1.0.1',
+                      str(raised.exception))
+
+    def test_an_explicit_tag_wins_over_the_environment(self):
+        args = self.parse('--tag', 'dozerdb:amd64', environ={'DOZERDB_LOCAL_IMAGE': 'dozerdb:lts-run-7'})
+        self.assertEqual(tags(docker_build.build_command(args, 'x.tar.gz')), ['dozerdb:amd64'])
+
+    def test_a_push_never_takes_the_tag_of_the_environment(self):
+        args = self.parse('--push', environ={'DOZERDB_LOCAL_IMAGE': 'dozerdb:lts-run-7'})
+        self.assertEqual(tags(docker_build.build_command(args, 'x.tar.gz')),
+                         ['graphstack/dozerdb:5.26.32-1.0.0', 'graphstack/dozerdb:5.26'])
+
+    def test_the_build_context_belongs_to_the_checkout(self):
+        context = docker_build.checkout.local(docker_build.CONTEXT)
+        self.assertEqual(context, docker_build.checkout.LOCAL / 'docker-context')
+        self.assertNotIn('.build', context.relative_to(docker_build.ROOT).parts)
 
     def test_platform_is_passed_through(self):
         args = self.parse('--platform', 'linux/amd64')

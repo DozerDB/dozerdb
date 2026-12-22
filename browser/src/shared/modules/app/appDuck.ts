@@ -29,6 +29,7 @@ export type AppStartAction = { type: typeof APP_START }
 export type UserClearAction = { type: typeof USER_CLEAR }
 
 export const URL_ARGUMENTS_CHANGE = 'app/URL_ARGUMENTS_CHANGE'
+export const HOSTING_SERVER_DISCOVERED = 'app/HOSTING_SERVER_DISCOVERED'
 
 // State constants
 export const DESKTOP = 'DESKTOP'
@@ -66,8 +67,8 @@ export const getAllowedBoltSchemes = (
       ? SECURE_SCHEMES
       : [...SECURE_SCHEMES, ...INSECURE_SCHEMES]
     : (hostedUrl || '').startsWith('https')
-    ? SECURE_SCHEMES
-    : INSECURE_SCHEMES
+      ? SECURE_SCHEMES
+      : INSECURE_SCHEMES
 }
 // currently only Desktop specific
 export const isRelateAvailable = (state: GlobalState): boolean =>
@@ -78,6 +79,12 @@ export const isRelateAvailable = (state: GlobalState): boolean =>
   )
 export const getProjectId = (state: GlobalState): string | undefined =>
   state[NAME].relateProjectId
+/**
+ * The Bolt server that the serving server's own discovery endpoint advertised at this page start, or null
+ * (before discovery, without one, or in Desktop). It is never stored: each page start discovers it again.
+ */
+export const getHostingBoltServer = (state: GlobalState): string | null =>
+  state[NAME].hostingBoltServer ?? null
 
 export type AppState = {
   hostedUrl?: string | null
@@ -86,7 +93,13 @@ export type AppState = {
   relateApiToken?: string
   relateProjectId?: string
   neo4jDesktopGraphAppId?: string
+  hostingBoltServer?: string | null
 }
+
+export const hostingServerDiscovered = (boltHost: string | null) => ({
+  type: HOSTING_SERVER_DISCOVERED,
+  boltHost
+})
 
 // Reducer
 export default function reducer(
@@ -102,8 +115,11 @@ export default function reducer(
         relateUrl: action.relateUrl,
         relateApiToken: action.relateApiToken,
         relateProjectId: action.relateProjectId,
-        neo4jDesktopGraphAppId: action.neo4jDesktopGraphAppId
+        neo4jDesktopGraphAppId: action.neo4jDesktopGraphAppId,
+        hostingBoltServer: null
       }
+    case HOSTING_SERVER_DISCOVERED:
+      return { ...state, hostingBoltServer: action.boltHost }
     default:
       return state
   }

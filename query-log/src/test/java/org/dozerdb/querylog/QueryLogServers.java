@@ -63,11 +63,17 @@ public final class QueryLogServers {
      * Query API: that API answers a request over an in-process Bolt channel, so it needs the Bolt connector too.
      */
     public static Neo4j startWithWebServer() {
-        return DozerDbBuilders.newInProcessBuilder()
+        return startWithWebServer(builder -> {});
+    }
+
+    /** The same server with further settings, such as authentication. */
+    public static Neo4j startWithWebServer(Consumer<Neo4jBuilder> settings) {
+        Neo4jBuilder builder = DozerDbBuilders.newInProcessBuilder()
                 .withConfig(BoltConnector.enabled, true)
                 .withConfig(BoltConnector.listen_address, new SocketAddress("localhost", 0))
-                .withConfig(GraphDatabaseSettings.routing_listen_address, new SocketAddress("localhost", 0))
-                .build();
+                .withConfig(GraphDatabaseSettings.routing_listen_address, new SocketAddress("localhost", 0));
+        settings.accept(builder);
+        return builder.build();
     }
 
     /**

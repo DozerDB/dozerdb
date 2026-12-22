@@ -27,7 +27,6 @@ import org.neo4j.configuration.Config
 import org.neo4j.cypher.internal.AdministrationCommandRuntime.makeCreateUserExecutionPlan
 import org.neo4j.cypher.internal.ExecutionEngine
 import org.neo4j.cypher.internal.ExecutionPlan
-import org.neo4j.cypher.internal.ast.RemoveAuth
 import org.neo4j.cypher.internal.logical.plans.CreateUser
 import org.neo4j.internal.kernel.api.security.SecurityAuthorizationHandler
 import org.neo4j.server.security.systemgraph.UserSecurityGraphComponent
@@ -53,7 +52,8 @@ case class DozerDbCreateUserExecutionPlanner(
       suspended = createUser.suspended.getOrElse(false),
       createUser.defaultDatabase,
       nativeAuth = createUser.nativeAuth,
-      externalAuths = Seq.empty
+      externalAuths = createUser.externalAuths,
+      validateAuth = DozerDbExternalAuthValidation(config)
     )(sourceExecutionPlan, executionEngine, securityAuthorizationHandler, config)
 
   }

@@ -27,7 +27,7 @@ import org.neo4j.gqlstatus.GqlStatusInfoCodes;
 class ObfuscatedErrorDescriptionsTest {
 
     @Test
-    void neo4jsObfuscatedDescriptionMasksTheSensitiveParametersAndKeepsTheOthersWhereTheLineHasOne() {
+    void neo4jsObfuscatedDescriptionReplacesTheSensitiveParametersAndKeepsTheOthersWhereTheLineHasOne() {
         ErrorGqlStatusObject status = ErrorGqlStatusObjectImplementation.from(GqlStatusInfoCodes.STATUS_22N36)
                 .withParam(GqlParams.StringParam.input, "2024-13-45")
                 .withParam(GqlParams.StringParam.valueType, "DATE")

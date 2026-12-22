@@ -1,10 +1,12 @@
 """The line manifest: what the release line of this branch is and which release checks apply to it.
 
 Every release branch keeps its own copy of release-line.toml at the repository root (release line, Neo4j tag,
-DozerDB version, Docker series, published image, local image, the Open GDS version its image installs, and every
-check of the release gate switched on or off). It restates the pins of distribution/config.json and never replaces
-them; scripts/release-gate.py fails when they disagree. The gate reads all of it; scripts/docker-build.py tags the
-local image from it, and the smoke, metrics and plugin checks test that image when none is named.
+DozerDB version, Docker series, published image, local image, the Open GDS version its image installs, the oldest
+Java runtime its image may ship, whether
+the line requires the enterprise-security acceptance, and every check of the release gate switched on or off). It
+restates the pins of distribution/config.json and never replaces them; scripts/release-gate.py fails when they
+disagree. The gate reads all of it; scripts/docker-build.py tags the local image from it, and the smoke, metrics
+and plugin checks test that image when none is named.
 
 The pins and the manifest name a release by two inputs, the Neo4j tag and the DozerDB version; the
 distribution version <tag>-<DozerDB version> is derived from them (scripts/distribution_version.py) and every
@@ -13,17 +15,23 @@ restatement of it is checked against the derivation.
 from dataclasses import dataclass
 import dataclasses
 import json
+import os
 from pathlib import Path
 import re
 import tomllib
 
 import distribution_version
+import java_runtime
 import release_checks
 
 ROOT = Path(__file__).resolve().parent.parent
 MANIFEST = ROOT / 'release-line.toml'
 CONFIG = ROOT / 'distribution/config.json'
 CONFIG_NAME = 'distribution/config.json'
+# Names the tag of one local build in place of the manifest's local_image, for the build (scripts/docker-build.py),
+# the release gate and every check script alike, so that checkouts that build the same line at the same time each
+# build and test an image of their own. Unset or empty, the manifest's local_image stands; it is never changed.
+LOCAL_IMAGE_VARIABLE = 'DOZERDB_LOCAL_IMAGE'
 # The manifest fields that restate a pin of distribution/config.json, with the key of that pin.
 PINS = {'neo4j_tag': 'tag', 'dozerdb_version': 'dozerdbVersion'}
 
@@ -51,7 +59,12 @@ class Manifest:
     local_image: str  # the latest local build of this line, <repository>:<line>-local
     gds_version: str  # the Open GDS version the image installs for this Neo4j version (registered in versions.json)
     checks: dict
+    # Whether the line requires the enterprise-security acceptance: then a security row switched off fails the run.
+    security_acceptance: bool = False
     source: str = MANIFEST.name  # the file it was read from, named in the SKIP rows
+    # The oldest Java runtime the image may ship (21.0.13.1+2): the first update of its feature release that carries
+    # the security fixes the line requires. The java-runtime check reads it here and nowhere else.
+    java_minimum: str = None
 
     @property
     def distribution_version(self):
@@ -125,6 +138,16 @@ def parse_manifest(text, known_checks=release_checks.NAMES):
     repository, _, tag = local_image.rpartition(':')
     if not repository or tag != f'{line}-local':
         raise ManifestError(f'local_image: {local_image} is not <repository>:{line}-local for line {line}')
+    java_minimum = string('java_minimum')
+    try:
+        java_runtime.parse(java_minimum)
+    except ValueError as exc:
+        raise ManifestError(f'java_minimum: {exc}') from None
+    security_acceptance = data.get('security_acceptance')
+    if not isinstance(security_acceptance, bool):
+        raise ManifestError('security_acceptance: ' + ('missing' if security_acceptance is None else
+                                                       f'found {security_acceptance!r}')
+                            + '; set it to true or false (true: every security row must run and pass)')
     checks = data.get('checks')
     if not isinstance(checks, dict):
         raise ManifestError('checks: missing table [checks]')
@@ -137,7 +160,7 @@ def parse_manifest(text, known_checks=release_checks.NAMES):
         if not isinstance(checks[name], bool):
             raise ManifestError(f'checks.{name}: must be true or false, found {checks[name]!r}')
     return Manifest(line, neo4j_tag, version, image, docker_series, local_image, gds_version,
-                    {name: checks[name] for name in known_checks})
+                    {name: checks[name] for name in known_checks}, security_acceptance, java_minimum=java_minimum)
 
 
 def config_problems(config):
@@ -204,7 +227,8 @@ def required_manifest(path=MANIFEST, config=None):
         raise SystemExit(f'line manifest {exc}') from None
 
 
-def default_image(image, path=MANIFEST):
-    """The image a check script tests: the one named, else the line's latest local build (the manifest's
-    local_image, which scripts/docker-build.py tags). The manifest is read only when no image is named."""
-    return image or required_manifest(path).local_image
+def default_image(image, path=MANIFEST, environ=os.environ):
+    """The image a check script tests: the one named, else the local build the environment names
+    (DOZERDB_LOCAL_IMAGE), else the line's latest local build (the manifest's local_image, which
+    scripts/docker-build.py tags). The manifest is read only when neither names an image."""
+    return image or environ.get(LOCAL_IMAGE_VARIABLE) or required_manifest(path).local_image

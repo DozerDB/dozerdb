@@ -27,6 +27,11 @@ import {
   toNonRoutingScheme
 } from 'services/boltscheme.utils'
 import { Connection } from 'shared/modules/connections/connectionsDuck'
+import {
+  SsoBearer,
+  getSsoAuthToken,
+  mayPresentBearer
+} from 'shared/services/sso/ssoSession'
 import { isBrowserError, isError } from 'shared/utils/typeguards'
 
 interface GlobalDriversObject {
@@ -103,15 +108,26 @@ export const buildGlobalDriversObject = async (
 
 export const buildAuthObj = (props: {
   authenticationMethod?: string
+  host?: string | null
   password: string
   username: string
+  ssoAuth?: SsoBearer | null
 }) => {
   let auth
   if (props.authenticationMethod === KERBEROS) {
     auth = neo4j.auth.kerberos(props.password)
+  } else if (props.authenticationMethod === SSO) {
+    // The access token from the in-memory sign-in, as a bearer dispatched to its provider; never a password.
+    // It goes only to the Bolt server the sign-in was started for, and never unencrypted when that was not.
+    const sso = props.ssoAuth ?? getSsoAuthToken()
+    if (!sso) throw new Error('No single sign-on session; sign in again.')
+    if (!mayPresentBearer(sso.boltHost, props.host))
+      throw new Error(
+        'The single sign-on session is for another server or for an encrypted connection; sign in to this server.'
+      )
+    auth = neo4j.auth.custom('', sso.token, sso.realm, 'bearer')
   } else if (
     props.authenticationMethod === NATIVE ||
-    props.authenticationMethod === SSO ||
     !props.authenticationMethod
   ) {
     auth = neo4j.auth.basic(props.username, props.password)

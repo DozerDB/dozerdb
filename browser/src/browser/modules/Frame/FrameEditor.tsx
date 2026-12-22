@@ -47,10 +47,7 @@ import { applyParamGraphTypes } from 'shared/modules/commands/helpers/cypher'
 import { CYPHER_REQUEST } from 'shared/modules/cypher/cypherDuck'
 import * as editor from 'shared/modules/editor/editorDuck'
 import { addFavorite } from 'shared/modules/favorites/favoritesDuck'
-import {
-  Frame,
-  TRACK_SAVE_AS_PROJECT_FILE
-} from 'shared/modules/frames/framesDuck'
+import { Frame } from 'shared/modules/frames/framesDuck'
 import { getParams } from 'shared/modules/params/paramsDuck'
 import {
   BrowserRequest,
@@ -301,7 +298,6 @@ const mapDispatchToProps = (dispatch: Dispatch<Action>) => {
     },
     newProjectFile: (cmd: string) => {
       dispatch(sidebar.setDraftScript(cmd, 'project files'))
-      dispatch({ type: TRACK_SAVE_AS_PROJECT_FILE })
     },
     cancelQuery: (requestId: string) => {
       dispatch(cancelRequest(requestId))

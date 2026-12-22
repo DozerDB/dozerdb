@@ -235,4 +235,21 @@ class FieldMapRendererTest {
     private static List<String> keysOf(Object map) {
         return ((Map<?, ?>) map).keySet().stream().map(String::valueOf).toList();
     }
+
+    /**
+     * A user name an identity provider supplied may hold a C1 control, a Unicode line or paragraph separator or a
+     * bidirectional control. The log shows each as {@code \}{@code uXXXX}, so the name cannot split or reorder
+     * what an operator reads; every other character is written as it is.
+     */
+    @Test
+    void userNamesWithLineChangingCharactersAreWrittenEscaped() {
+        QueryEntry entry = tomHanksOnBolt()
+                .executingUser("ali\u0085c\u2028e\u202Ex\u200D")
+                .authenticatedUser("ali\u0085c\u2028e\u202Ex\u200D")
+                .build();
+
+        assertThat(FieldMapRenderer.render(entry, AnnotationDataFormat.CYPHER))
+                .containsEntry("executingUser", "ali\\u0085c\\u2028e\\u202ex\u200D")
+                .containsEntry("authenticatedUser", "ali\\u0085c\\u2028e\\u202ex\u200D");
+    }
 }

@@ -45,6 +45,7 @@ public class DozerDbEntryPoint implements EntryPoint {
      * @param arguments
      */
     public static void main(String[] arguments) {
+        org.neo4j.kernel.impl.api.KernelLifecycleBootstrap.install();
         int bootstrapStatus = NeoBootstrapper.start(new DozerDbBootstrapper(), arguments);
         if (bootstrapStatus != 0) {
             System.exit(bootstrapStatus);
@@ -57,6 +58,7 @@ public class DozerDbEntryPoint implements EntryPoint {
      */
     @SuppressWarnings("unused")
     public static void start(String[] arguments) {
+        org.neo4j.kernel.impl.api.KernelLifecycleBootstrap.install();
         bootstrapper = new BlockingBootstrapper(new DozerDbBootstrapper());
         System.exit(NeoBootstrapper.start(bootstrapper, arguments));
     }

@@ -60,6 +60,9 @@ class MultiDatabaseLifecycleServiceTest {
 
     private StandaloneDatabaseContext context = null;
 
+    /** The names the context factory was asked to open a database for, in order. */
+    private final java.util.List<String> opened = new java.util.ArrayList<>();
+
     @BeforeEach
     void setup() {
         Config config = Config.defaults(DozerDbSettings.max_databases, 100);
@@ -74,7 +77,10 @@ class MultiDatabaseLifecycleServiceTest {
         when(globalModule.getGlobalDependencies()).thenReturn(dependencies);
 
         multiDatabaseManager = new MultiDatabaseManager(
-                globalModule, databaseRepository, (namedDatabaseId, databaseOptions) -> getContext(namedDatabaseId));
+                globalModule,
+                databaseRepository,
+                (namedDatabaseId, databaseOptions) -> getContext(namedDatabaseId),
+                mock(DroppedStores.class));
         databaseLifecycles = new MultiDatabaseLifecycleService(
                 multiDatabaseManager, databaseRepository, DEFAULT_DATABASE_NAME, NullLogProvider.getInstance());
     }
@@ -143,7 +149,48 @@ class MultiDatabaseLifecycleServiceTest {
         assertThat(databaseRepository.getDatabaseContext(DEFAULT_DATABASE_NAME)).isPresent();
     }
 
+    @Test
+    void theDefaultDatabaseIsOpenedAndStoppedOnceWhateverTheCaseOfItsSetting() throws Exception {
+        // given the setting in another case than the name the system graph holds
+        databaseLifecycles = new MultiDatabaseLifecycleService(
+                multiDatabaseManager, databaseRepository, "Neo4j", NullLogProvider.getInstance());
+        var systemDatabaseStarter = databaseLifecycles.systemDatabaseStarter();
+        systemDatabaseStarter.init();
+        systemDatabaseStarter.start();
+        systemGraphLists(DEFAULT_DATABASE_NAME);
+
+        // when
+        databaseLifecycles.defaultDatabaseStarter().start();
+        databaseLifecycles.allDatabaseStarter().start();
+        databaseLifecycles.allDatabaseShutdown().stop();
+
+        // then
+        org.assertj.core.api.Assertions.assertThat(opened)
+                .containsExactly(GraphDatabaseSettings.SYSTEM_DATABASE_NAME, DEFAULT_DATABASE_NAME);
+        verify(neo4j, times(1)).start();
+        verify(neo4j, times(1)).stop();
+    }
+
+    /** The committed system graph lists one online database of that name, besides the system database. */
+    private void systemGraphLists(String databaseName) {
+        var node = mock(org.neo4j.graphdb.Node.class);
+        when(node.getProperty("name")).thenReturn(databaseName);
+        when(node.getProperty("uuid")).thenReturn(UUID.randomUUID().toString());
+        when(node.getProperty("status", "UNKNOWN")).thenReturn("online");
+        var transaction = mock(org.neo4j.kernel.impl.coreapi.InternalTransaction.class);
+        when(transaction.findNodes(org.neo4j.dbms.systemgraph.TopologyGraphDbmsModel.DATABASE_LABEL))
+                .thenAnswer(call -> org.neo4j.internal.helpers.collection.Iterators.asResourceIterator(
+                        java.util.List.of(node).iterator()));
+        var facade = mock(org.neo4j.kernel.internal.GraphDatabaseAPI.class);
+        when(facade.beginTx()).thenReturn(transaction);
+        var systemContext = databaseRepository
+                .getDatabaseContext(NamedDatabaseId.NAMED_SYSTEM_DATABASE_ID)
+                .orElseThrow();
+        when(systemContext.databaseFacade()).thenReturn(facade);
+    }
+
     private StandaloneDatabaseContext getContext(NamedDatabaseId namedDatabaseId) {
+        opened.add(namedDatabaseId.name());
         context = mock(StandaloneDatabaseContext.class);
         Database db = null;
 
@@ -190,9 +237,8 @@ class MultiDatabaseLifecycleServiceTest {
 
         @Override
         public Optional<NamedDatabaseId> getByName(String databaseName) {
-            return databaseIds.stream()
-                    .filter(id -> id.name().equals(databaseName))
-                    .findFirst();
+            // Normalises the name, as the kernel's repositories do.
+            return getByName(new NormalizedDatabaseName(databaseName));
         }
     }
 }

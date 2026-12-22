@@ -14,7 +14,7 @@
       "executor": "nx:run-commands",
       "cache": false,
       "options": {
-        "command": "scripts/maven.sh -pl plugin -am package -DskipTests",
+        "command": "scripts/maven.sh --checkout-repository -pl plugin -am install -DskipTests",
         "cwd": "."
       },
       "dependsOn": [

@@ -7,7 +7,7 @@
 
   <groupId>org.dozerdb</groupId>
   <artifactId>dozerdb-plugin</artifactId>
-  <version>5.26.33-1.2.1</version>
+  <version>5.26.35-2.0.0</version>
   <packaging>jar</packaging>
   <name>dozerdb-plugin</name>
   <description>DozerDB Plugin for Neo4j Community.  This project builds the plugin using the proper dozerdb-core and dozerdb-browser versions.</description>
@@ -49,13 +49,17 @@
     <maven.compiler.target>17</maven.compiler.target>
     <maven.compiler.release>17</maven.compiler.release>
     <maven.build.timestamp.format>yyMMddHHmmssSSS</maven.build.timestamp.format>
+    <!-- A fixed archive timestamp makes a clean rebuild of this JAR byte-identical (the release bundle's checksums
+         name its content); the parent POM sets the same value for core, metrics, procedures and query-log, and
+         browser/pom.xml for the Browser JAR, which is built separately and shaded here. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <!-- Every DozerDB artifact, the plugin included, carries the distribution version <Neo4j tag>-<DozerDB version>;
          scripts/distribution.py checks these properties and the POM version against distribution/config.json. -->
-    <dozerdb-browser.version>5.26.33-1.2.1</dozerdb-browser.version>
-    <dozerdb-core.version>5.26.33-1.2.1</dozerdb-core.version>
-    <dozerdb-metrics.version>5.26.33-1.2.1</dozerdb-metrics.version>
-    <dozerdb-procedures.version>5.26.33-1.2.1</dozerdb-procedures.version>
-    <dozerdb-query-log.version>5.26.33-1.2.1</dozerdb-query-log.version>
+    <dozerdb-browser.version>5.26.35-2.0.0</dozerdb-browser.version>
+    <dozerdb-core.version>5.26.35-2.0.0</dozerdb-core.version>
+    <dozerdb-metrics.version>5.26.35-2.0.0</dozerdb-metrics.version>
+    <dozerdb-procedures.version>5.26.35-2.0.0</dozerdb-procedures.version>
+    <dozerdb-query-log.version>5.26.35-2.0.0</dozerdb-query-log.version>
   </properties>
 
 
@@ -78,6 +82,7 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-shade-plugin</artifactId>
+        <!-- This POM has no parent: the version restates the one the Neo4j parent manages for the other modules. -->
         <version>3.6.0</version>
         <executions>
           <execution>

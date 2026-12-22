@@ -34,14 +34,22 @@ CALL dbms.setConfigValue('db.logs.query.enabled', 'INFO')
 - The change applies to the next query and is lost at the next restart; to keep
   it, write it to `neo4j.conf` as well.
 - An unknown setting, a setting that is not dynamic, or a value the setting does
-  not accept fails with a message that names the setting and the reason, and the
-  configuration is unchanged.
+  not accept fails with `Neo.ClientError.Procedure.ProcedureCallFailed`. With
+  authentication disabled the message names the setting and the reason, and
+  the configuration is unchanged. With authentication enabled the message
+  says less: an unknown name is not repeated ("Unknown setting; no such
+  setting is declared"), a setting that is not dynamic is named without its
+  value, and a value the setting does not accept gives "Configuration change
+  failed; effects may have occurred; inspect setting:<name>" without the
+  value or the reason. `security.log` has the entry for each refusal and
+  failure; see [security log](security-audit.md).
 - The call works against a user database and against the `system` database, and
   `debug.log` records every change with the calling user.
-- The procedure is marked admin-only, as Neo4j's is: the server refuses a caller
-  whose security context has not been granted admin procedures. DozerDB uses Neo4j
-  Community's security model, in which every authenticated user holds full DBMS
-  rights, so every user who can log in can call it.
+- The procedure is marked admin-only, as Neo4j's is. With native
+  authentication enabled a caller needs both `EXECUTE PROCEDURE` and
+  `EXECUTE BOOSTED PROCEDURE` for its name, or `EXECUTE ADMIN PROCEDURES`; a
+  denial of any of them refuses the call. A reader cannot call it; an
+  administrator can. `SHOW SETTING` privileges permit inspection only.
 
 In the Docker image, settings passed as `NEO4J_*` environment variables are the
 server's startup configuration; `dbms.setConfigValue` changes the running

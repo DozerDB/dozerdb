@@ -108,21 +108,6 @@ export const StyledHeaderContainer = styled.div`
   display: flex;
   justify-content: space-between;
   align-items: baseline;
-
-  a {
-    cursor: pointer;
-    margin-right: 10px;
-
-    .Canny_BadgeContainer .Canny_Badge {
-      position: absolute;
-      top: -1px;
-      right: -1px;
-      border-radius: 10px;
-      background-color: #df4d3b;
-      padding: 4px;
-      border: 1px solid #df4d3b;
-    }
-  }
 `
 
 export const StyledFeedbackButton = styled.button`

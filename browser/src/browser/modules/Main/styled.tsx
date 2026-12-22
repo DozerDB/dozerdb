@@ -65,11 +65,6 @@ export const NotAuthedBanner = styled(Banner)`
   background-color: ${props => props.theme.auth};
 `
 
-export const UdcConsentBanner = styled(Banner)`
-  background-color: ${props => props.theme.auth};
-  display: flex;
-  justify-content: space-between;
-`
 export const DismissBanner = styled.span`
   &:hover {
     cursor: pointer;
@@ -78,12 +73,6 @@ export const DismissBanner = styled.span`
     content: '\\00d7';
     font-size: 1.4rem;
   }
-`
-export const UnderlineClickable = styled.span`
-  &:hover {
-    cursor: pointer;
-  }
-  text-decoration: underline;
 `
 
 export const StyledCodeBlockFrame = styled(StyledCodeBlock)`

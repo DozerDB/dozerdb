@@ -73,7 +73,7 @@ describe('Help command', () => {
       .should('have.length', 1)
       .should(
         'contain',
-        'Execute a Cypher query within an auto-committing transaction'
+        'The :auto command will send the Cypher query following it'
       )
 
     // Then click back twice

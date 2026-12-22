@@ -63,7 +63,7 @@ class QueryEntriesTest {
         String inner = standard + ". Cannot parse '******' as a TIME.";
         if (ObfuscatedErrorDescriptionsTest.standardDescriptionOnly()) {
             // Neo4j 5.26 has no obfuscatedStatusDescription(), so the standard description of the code stands in at
-            // every level and the masked message never appears.
+            // every level and the obfuscated message never appears.
             outer = standard;
             inner = standard;
         }
@@ -100,6 +100,38 @@ class QueryEntriesTest {
         assertThat(entry.failureReason())
                 .as("the message could embed data and nothing safe stands in")
                 .isNull();
+        assertThat(entry.failureCause()).isNull();
+        assertThat(entry.errorInfo()).isNull();
+    }
+
+    @Test
+    void theWithheldFailureIsTheCodeItsStandardDescriptionAndThePositionWithoutMessageOrThrowable() {
+        ErrorGqlStatusObject syntaxError = ErrorGqlStatusObjectImplementation.from(GqlStatusInfoCodes.STATUS_42001)
+                .withCause(ErrorGqlStatusObjectImplementation.from(GqlStatusInfoCodes.STATUS_42I06)
+                        .withParam(GqlParams.StringParam.input, "s3cret-literal")
+                        .atPosition(1, 50, 49)
+                        .build())
+                .build();
+        QueryEntry entry =
+                QueryEntries.withheldFailure(QueryEntry.builder(), syntaxError).build();
+
+        assertThat(entry.failureReason())
+                .as("the position comes from the first level that has one")
+                .isEqualTo("42001: error: syntax error or access rule violation - invalid syntax"
+                        + " (line 1, column 50, offset 49)");
+        assertThat(entry.failureCause()).as("no throwable, so no stack trace").isNull();
+        assertThat(entry.errorInfo().get("statusDescription"))
+                .isEqualTo("error: syntax error or access rule violation - invalid syntax");
+        assertThat(causeOf(entry).get("GQLSTATUS")).isEqualTo("42I06");
+        assertThat(entry.errorInfo().toString()).doesNotContain("s3cret-literal");
+    }
+
+    @Test
+    void theWithheldFailureOfAFailureWithoutAStatusObjectCarriesNoReason() {
+        QueryEntry entry =
+                QueryEntries.withheldFailure(QueryEntry.builder(), null).build();
+
+        assertThat(entry.failureReason()).isNull();
         assertThat(entry.failureCause()).isNull();
         assertThat(entry.errorInfo()).isNull();
     }

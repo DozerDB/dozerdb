@@ -3,12 +3,15 @@
   <modelVersion>4.0.0</modelVersion>
   <groupId>org.dozerdb.client</groupId>
   <artifactId>dozerdb-browser</artifactId>
-  <version>5.26.33-1.2.1</version>
+  <version>5.26.35-2.0.0</version>
   <name>Neo4j - Browser</name>
   <description>Graph database client.</description>
   <url>https://github.com/neo4j/neo4j</url>
   <properties>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <!-- A fixed archive timestamp (entry times and no build date in pom.properties) makes a clean rebuild of this JAR
+         byte-identical for the same Browser files; the plugin JAR shades it. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <maven.compiler.source>1.8</maven.compiler.source>
     <maven.compiler.target>1.8</maven.compiler.target>
     <license-text.header>GPL-3-header.txt</license-text.header>
@@ -80,7 +83,8 @@
       <plugin>
         <groupId>org.apache.maven.plugins</groupId>
         <artifactId>maven-jar-plugin</artifactId>
-        <version>2.5</version>
+        <!-- 3.2.0 or later honours project.build.outputTimestamp. -->
+        <version>3.4.2</version>
         <executions>
           <execution>
             <goals>

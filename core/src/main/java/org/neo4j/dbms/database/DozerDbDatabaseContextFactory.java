@@ -35,10 +35,10 @@ import org.neo4j.graphdb.factory.module.id.IdContextFactory;
 import org.neo4j.io.device.DeviceMapper;
 import org.neo4j.kernel.api.Kernel;
 import org.neo4j.kernel.database.*;
+import org.neo4j.kernel.impl.api.AuthorizedKernelTransactions;
 import org.neo4j.kernel.impl.api.ExternalIdReuseConditionProvider;
 import org.neo4j.kernel.impl.api.LeaseService;
 import org.neo4j.kernel.impl.api.TransactionalProcessFactory;
-import org.neo4j.kernel.impl.api.TransactionsFactory;
 import org.neo4j.kernel.impl.constraints.DozerDbConstraintSemantics;
 import org.neo4j.kernel.impl.factory.AccessCapabilityFactory;
 import org.neo4j.kernel.impl.index.DatabaseIndexStats;
@@ -158,7 +158,11 @@ public class DozerDbDatabaseContextFactory
                     controllerService,
                     new DatabaseTracers(globalModule.getTracers(), namedDatabaseId),
                     globalModule.getDefaultCommandCommitListeners(),
-                    TransactionsFactory.DEFAULT);
+                    org.dozerdb.security.SchemaChangeLog.wrap(
+                            AuthorizedKernelTransactions.FACTORY,
+                            globalModule
+                                    .getGlobalDependencies()
+                                    .resolveDependency(org.dozerdb.security.SecurityEvidenceLog.class)));
             kernelDatabase = new Database(creationContext);
             context = new StandaloneDatabaseContext(kernelDatabase);
         }

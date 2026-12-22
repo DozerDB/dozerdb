@@ -18,7 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { debounce } from 'lodash-es'
-import { Success, authLog } from 'neo4j-client-sso'
+import { authLog } from 'neo4j-client-sso'
 import React, { Component } from 'react'
 import { connect } from 'react-redux'
 import { withBus } from 'react-suber'
@@ -28,22 +28,28 @@ import ConnectForm from './ConnectForm'
 import ConnectedView from './ConnectedView'
 import { StyledConnectionBody } from './styled'
 import { NATIVE, NO_AUTH, SSO } from 'services/bolt/boltHelpers'
+import { Success } from 'shared/services/sso/ssoDiscovery'
 import {
   generateBoltUrl,
   getScheme,
   isNonSupportedRoutingSchemeError,
   toggleSchemeRouting
 } from 'services/boltscheme.utils'
-import { getAllowedBoltSchemes } from 'shared/modules/app/appDuck'
+import {
+  getAllowedBoltSchemes,
+  getHostingBoltServer
+} from 'shared/modules/app/appDuck'
 import { CLOUD_SCHEMES } from 'shared/modules/app/appDuck'
 import { executeSystemCommand } from 'shared/modules/commands/commandsDuck'
 import {
   CONNECT,
   VERIFY_CREDENTIALS,
+  connectedByUser,
   getActiveConnection,
   getActiveConnectionData,
   getConnectionData,
   isConnected,
+  rememberedConnection,
   setActiveConnection,
   updateConnection
 } from 'shared/modules/connections/connectionsDuck'
@@ -60,14 +66,19 @@ import {
   getPlayImplicitInitCommands
 } from 'shared/modules/settings/settingsDuck'
 import { NEO4J_CLOUD_DOMAINS } from 'shared/modules/settings/settingsDuck'
-import {
-  boltToHttp,
-  stripQueryString,
-  stripScheme
-} from 'shared/services/boltscheme.utils'
+import { boltToHttp } from 'shared/services/boltscheme.utils'
 import { isCloudHost } from 'shared/services/utils'
+import { isHostingServer } from 'shared/services/sso/pkceFlow'
+import { sameCredentialServer } from 'shared/services/sso/ssoSession'
+import {
+  providersFor,
+  vouchedProviders
+} from 'shared/services/sso/providerOrigin'
 import { Neo4jError } from 'neo4j-driver'
 import { GlobalState } from 'shared/globalState'
+
+// byUser: whether the user asked for this connection (only then does its server become the remembered one).
+type ConnectOptions = { byUser?: boolean }
 
 const isAuraHost = (host: string) => isCloudHost(host, NEO4J_CLOUD_DOMAINS)
 
@@ -109,11 +120,27 @@ export class ConnectionFormController extends Component<any, any> {
   }
 
   componentDidMount(): void {
-    const { authenticationMethod } = this.state
-    if (authenticationMethod === NO_AUTH) {
-      this.connect(() => this.setState({ connecting: false }))
+    const { authenticationMethod, host } = this.state
+    // The form connects on its own only to the server that served Browser or the one remembered; a server named
+    // only by a link waits for the user's click on connect, with its address shown.
+    if (
+      authenticationMethod === NO_AUTH &&
+      (isHostingServer(this.props.hostingBoltServer, host) ||
+        sameCredentialServer(this.rememberedHost(), host))
+    ) {
+      this.connectAutomatically(() => this.setState({ connecting: false }))
       this.setState({ connecting: true })
     }
+  }
+
+  // The server local storage remembers: the one before a pending link's, or the connection's own.
+  rememberedHost(): string | null {
+    return rememberedConnection(this.getConnection())?.host ?? null
+  }
+
+  // Not the user's action: the server it reaches is not remembered in place of an earlier one.
+  connectAutomatically = (doneFn: () => void) => {
+    this.connect(doneFn, null, false, { byUser: false })
   }
 
   getConnection() {
@@ -132,7 +159,8 @@ export class ConnectionFormController extends Component<any, any> {
   connect = (
     doneFn = () => {},
     onError: any = null,
-    noResetConnectionOnFail = false
+    noResetConnectionOnFail = false,
+    { byUser = true }: ConnectOptions = {}
   ) => {
     this.props.error({})
     this.props.bus.self(
@@ -144,7 +172,7 @@ export class ConnectionFormController extends Component<any, any> {
       (res: any) => {
         if (res.success) {
           doneFn()
-          this.saveAndStart()
+          this.saveAndStart({ byUser })
         } else {
           if (
             res.error.code === 'Neo.ClientError.Security.CredentialsExpired'
@@ -168,7 +196,9 @@ export class ConnectionFormController extends Component<any, any> {
             )
             this.setState({ host: url, hostInputVal: url }, () => {
               setTimeout(() => {
-                this.connect(doneFn, onError, noResetConnectionOnFail)
+                this.connect(doneFn, onError, noResetConnectionOnFail, {
+                  byUser
+                })
               }, 5000)
             })
             return
@@ -221,16 +251,15 @@ export class ConnectionFormController extends Component<any, any> {
   }
 
   fetchHostDiscovery = debounce((host: string) => {
-    const discoveryHost = stripScheme(
-      stripQueryString(this.props.discoveredData.host)
-    )
-    const newHost = stripScheme(stripQueryString(host))
-    if (newHost !== discoveryHost) {
+    const connection = this.getConnection()
+    if (!sameCredentialServer(connection.host, host)) {
       this.setState({ SSOLoading: true })
-      fetchBrowserDiscoveryDataFromUrl(boltToHttp(host)).then(result => {
+      // The address's own discovery, answered by that server: its providers are accepted for that address.
+      const discoveryUrl = boltToHttp(host)
+      fetchBrowserDiscoveryDataFromUrl(discoveryUrl).then(result => {
         if (result.status === Success) {
           this.setState({
-            SSOProviders: result.SSOProviders,
+            ...vouchedProviders(discoveryUrl, host, result.SSOProviders),
             SSOError: undefined,
             SSOLoading: false
           })
@@ -244,8 +273,13 @@ export class ConnectionFormController extends Component<any, any> {
         }
       })
     } else {
-      const { SSOProviders, SSOError } = this.getConnection()
-      this.setState({ SSOProviders, SSOError, SSOLoading: false })
+      const { SSOProviders, SSOProvidersFor, SSOError } = connection
+      this.setState({
+        SSOProviders,
+        SSOProvidersFor,
+        SSOError,
+        SSOLoading: false
+      })
     }
   }, 200)
 
@@ -255,9 +289,12 @@ export class ConnectionFormController extends Component<any, any> {
       this.props.allowedSchemes
     )
     const url = generateBoltUrl(allowedSchemes, val, fallbackScheme)
+    // A password belongs to the server it was entered for: another server's address empties it.
+    const keepPassword = sameCredentialServer(this.state.host, url)
     this.setState({
       host: url,
-      hostInputVal: url
+      hostInputVal: url,
+      ...(!keepPassword && { password: '' })
     })
     if (this.state.authenticationMethod === SSO) {
       this.fetchHostDiscovery(url)
@@ -334,11 +371,11 @@ export class ConnectionFormController extends Component<any, any> {
     )
   }
 
-  saveAndStart(): void {
+  saveAndStart({ byUser = true }: ConnectOptions = {}): void {
     this.setState({ forcePasswordChange: false, used: true })
     this.state.successCallback()
     this.props.bus && this.props.bus.send(FOCUS)
-    this.saveCredentials()
+    this.saveCredentials({ byUser })
     this.props.setActiveConnection(CONNECTION_ID)
 
     if (this.props.playImplicitInitCommands) {
@@ -349,14 +386,17 @@ export class ConnectionFormController extends Component<any, any> {
     this.setState({ username: '', password: '' })
   }
 
-  saveCredentials(): void {
-    this.props.updateConnection({
+  saveCredentials({ byUser = true }: ConnectOptions = {}): void {
+    const connection = {
       id: CONNECTION_ID,
       host: this.state.host,
       username: this.state.username,
       password: this.state.password,
       authenticationMethod: this.state.authenticationMethod
-    })
+    }
+    // Only the user's own connect makes a server named by a link the remembered one.
+    if (byUser) this.props.connectedByUser(connection)
+    else this.props.updateConnection(connection)
   }
 
   render() {
@@ -424,8 +464,12 @@ export class ConnectionFormController extends Component<any, any> {
             this.setState({ connecting })
           }
           host={host}
+          hostServedThisBrowser={isHostingServer(
+            this.props.hostingBoltServer,
+            host
+          )}
           SSOError={this.state.SSOError}
-          SSOProviders={this.state.SSOProviders || []}
+          SSOProviders={providersFor(host, this.state)}
           SSOLoading={this.state.SSOLoading}
           username={this.state.username}
           password={this.state.password}
@@ -454,7 +498,8 @@ const mapStateToProps = (state: GlobalState) => {
     playImplicitInitCommands: getPlayImplicitInitCommands(state),
     storeCredentials: shouldRetainConnectionCredentials(state),
     isConnected: isConnected(state),
-    allowedSchemes: getAllowedBoltSchemes(state)
+    allowedSchemes: getAllowedBoltSchemes(state),
+    hostingBoltServer: getHostingBoltServer(state)
   }
 }
 
@@ -462,6 +507,9 @@ const mapDispatchToProps = (dispatch: any) => {
   return {
     updateConnection: (connection: any) => {
       dispatch(updateConnection(connection))
+    },
+    connectedByUser: (connection: any) => {
+      dispatch(connectedByUser(connection))
     },
     setActiveConnection: (id: string) => dispatch(setActiveConnection(id)),
     dispatchInitCmd: (initCmd: any) => dispatch(executeSystemCommand(initCmd))
@@ -476,6 +524,7 @@ const mergeProps = (stateProps: any, dispatchProps: any, ownProps: any) => {
     storeCredentials: stateProps.storeCredentials,
     isConnected: stateProps.isConnected,
     allowedSchemes: stateProps.allowedSchemes,
+    hostingBoltServer: stateProps.hostingBoltServer,
     discoveredData: stateProps.discoveredData,
     ...ownProps,
     ...dispatchProps,

@@ -165,6 +165,170 @@ describe('localstorage', () => {
       )
     })
 
+    it.each(['community', 'enterprise'])(
+      'never stores a single sign-on credential, even when a %s server lets Browser retain passwords',
+      edition => {
+        const setItemMock = jest.fn()
+        ls.applyKeys('connections')
+        ls.setStorage({ setItem: setItemMock } as Partial<Storage> as Storage)
+        const state = {
+          connections: {
+            connectionsById: {
+              $$discovery: {
+                authenticationMethod: 'SSO',
+                username: 'external_reader',
+                password: 'sso-access-token-canary'
+              }
+            }
+          },
+          meta: {
+            server: { edition },
+            settings: {
+              ...initialClientSettings,
+              retainConnectionCredentials: true
+            }
+          }
+        }
+        ls.createReduxMiddleware()({
+          getState: () => state,
+          dispatch: jest.fn()
+        } as any)(jest.fn(action => action))({ type: 'some action' })
+        const stored = setItemMock.mock.calls
+          .filter(([key]) => key === 'neo4j.connections')
+          .map(([, value]) => value)
+        expect(stored.length).toBeGreaterThan(0)
+        for (const value of stored) {
+          expect(value).not.toContain('sso-access-token-canary')
+          expect(JSON.parse(value).connectionsById.$$discovery.password).toBe(
+            ''
+          )
+        }
+      }
+    )
+
+    it('stores single sign-on providers only with the server they were accepted for', () => {
+      const setItemMock = jest.fn()
+      ls.applyKeys('connections')
+      ls.setStorage({ setItem: setItemMock } as Partial<Storage> as Storage)
+      const own = { id: 'oidc-own', issuer: 'https://idp.db.test' }
+      const forged = { id: 'oidc-own', issuer: 'https://idp.evil.test' }
+      const state = {
+        connections: {
+          allConnectionIds: ['$$discovery'],
+          connectionsById: {
+            $$discovery: {
+              id: '$$discovery',
+              host: 'neo4j://evil.test:7687',
+              SSOProviders: [forged],
+              SSOProvidersFor: 'neo4j://evil.test:7687',
+              linkHost: {
+                remembered: {
+                  id: '$$discovery',
+                  host: 'neo4j://db.test:7687',
+                  // A list from another server attached to the remembered connection is not written back.
+                  SSOProviders: [forged],
+                  SSOProvidersFor: 'neo4j://evil.test:7687'
+                }
+              }
+            }
+          }
+        },
+        meta: { server: {}, settings: initialClientSettings }
+      }
+      ls.createReduxMiddleware()({
+        getState: () => state,
+        dispatch: jest.fn()
+      } as any)(jest.fn(action => action))({ type: 'some action' })
+      const stored = setItemMock.mock.calls
+        .filter(([key]) => key === 'neo4j.connections')
+        .map(([, value]) => value)
+      expect(stored.length).toBeGreaterThan(0)
+      for (const value of stored) expect(value).not.toContain('idp.evil.test')
+
+      // Its own server's list is stored with it.
+      setItemMock.mockClear()
+      state.connections.connectionsById.$$discovery = {
+        id: '$$discovery',
+        host: 'neo4j://db.test:7687',
+        SSOProviders: [own],
+        SSOProvidersFor: 'neo4j://db.test:7687'
+      } as any
+      ls.createReduxMiddleware()({
+        getState: () => state,
+        dispatch: jest.fn()
+      } as any)(jest.fn(action => action))({ type: 'some action' })
+      const kept = JSON.parse(
+        setItemMock.mock.calls.find(([key]) => key === 'neo4j.connections')[1]
+      ).connectionsById.$$discovery
+      expect(kept.SSOProviders).toEqual([own])
+      expect(kept.SSOProvidersFor).toBe('neo4j://db.test:7687')
+    })
+
+    const remembered = {
+      id: '$$discovery',
+      host: 'neo4j://db.test:7687',
+      username: 'neo4j',
+      password: 'saved-password',
+      requestedUseDb: 'movies'
+    }
+    it.each([
+      [true, remembered],
+      [false, remembered],
+      [true, null]
+    ])(
+      'stores the connection remembered before a link until the user connects to the linked server (retain %s)',
+      (retainConnectionCredentials, before) => {
+        const setItemMock = jest.fn()
+        ls.applyKeys('connections')
+        ls.setStorage({ setItem: setItemMock } as Partial<Storage> as Storage)
+        const state = {
+          connections: {
+            allConnectionIds: ['$$discovery'],
+            connectionsById: {
+              $$discovery: {
+                id: '$$discovery',
+                host: 'neo4j://attacker.test:7687',
+                username: 'admin',
+                password: '',
+                requestedUseDb: 'other',
+                SSOProviders: [{ id: 'oidc-attacker-copy' }],
+                SSOError:
+                  'Single sign-on to neo4j://attacker.test:7687 was not started automatically',
+                linkHost: { remembered: before }
+              }
+            }
+          },
+          meta: {
+            server: { edition: 'enterprise' },
+            settings: { ...initialClientSettings, retainConnectionCredentials }
+          }
+        }
+        ls.createReduxMiddleware()({
+          getState: () => state,
+          dispatch: jest.fn()
+        } as any)(jest.fn(action => action))({ type: 'some action' })
+        const stored = setItemMock.mock.calls
+          .filter(([key]) => key === 'neo4j.connections')
+          .map(([, value]) => value)
+        expect(stored.length).toBeGreaterThan(0)
+        for (const value of stored) {
+          expect(value).not.toContain('attacker.test')
+          expect(value).not.toContain('admin')
+          expect(value).not.toContain('linkHost')
+          const connections = JSON.parse(value)
+          if (before) {
+            expect(connections.connectionsById.$$discovery).toEqual({
+              ...before,
+              password: retainConnectionCredentials ? before.password : ''
+            })
+          } else {
+            expect(connections.connectionsById).toEqual({})
+            expect(connections.allConnectionIds).toEqual([])
+          }
+        }
+      }
+    )
+
     const existingHistory = ['history item']
 
     const createAndInvokeMiddlewareWithRetainHistoryFlag = ({

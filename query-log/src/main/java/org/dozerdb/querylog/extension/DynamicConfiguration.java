@@ -12,7 +12,7 @@ package org.dozerdb.querylog.extension;
 import java.util.function.Consumer;
 
 /**
- * The eleven {@code db.logs.query.*} settings as Neo4j holds them, read whole and followed as they change. The upstream
+ * The ten {@code db.logs.query.*} settings as Neo4j holds them, read whole and followed as they change. The upstream
  * adapter implements it over Neo4j's configuration, whose declarations of these settings the module reuses instead of
  * declaring any of its own, and whose change listeners it subscribes to, one per setting, so that a runtime change
  * reaches the query log without a restart. Registered in {@code init()}, removed in {@code shutdown()}.

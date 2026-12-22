@@ -29,7 +29,6 @@ const defaultSettings: ClientSettings = {
   remoteContentHostnameAllowlist: 'guides.neo4j.com, localhost',
   retainConnectionCredentials: true,
   retainEditorHistory: true,
-  allowTelemetry: true,
   authEnabled: true,
   metricsNamespacesEnabled: true,
   metricsPrefix: 'neo4j'
@@ -44,7 +43,6 @@ describe('cleanupSettings', () => {
       'browser.remote_content_hostname_whitelist': 'guides.neo4j.com,localhost',
       'browser.retain_connection_credentials': 'true',
       'browser.retain_editor_history': 'true',
-      'client.allow_telemetry': 'true',
       'dbms.default_database': 'neo4j',
       'dbms.security.auth_enabled': 'true',
       'server.metrics.namespaces.enabled': 'false',
@@ -57,7 +55,6 @@ describe('cleanupSettings', () => {
       remoteContentHostnameAllowlist: 'guides.neo4j.com,localhost',
       retainConnectionCredentials: true,
       retainEditorHistory: true,
-      allowTelemetry: true,
       authEnabled: true,
       metricsNamespacesEnabled: true,
       metricsPrefix: 'neo4j4j'
@@ -94,28 +91,6 @@ describe('cleanupSettings', () => {
     const expectedSettings: ClientSettings = {
       ...defaultSettings,
       allowOutgoingConnections: true
-    }
-    expect(newSettings).toEqual(expectedSettings)
-  })
-  test('clients.allow_telemetry="false"', () => {
-    const newSettings = cleanupSettings(
-      { 'clients.allow_telemetry': 'false' },
-      null
-    )
-    const expectedSettings: ClientSettings = {
-      ...defaultSettings,
-      allowTelemetry: false
-    }
-    expect(newSettings).toEqual(expectedSettings)
-  })
-  test('client.allow_telemetry="false"', () => {
-    const newSettings = cleanupSettings(
-      { 'client.allow_telemetry': 'false' },
-      null
-    )
-    const expectedSettings: ClientSettings = {
-      ...defaultSettings,
-      allowTelemetry: false
     }
     expect(newSettings).toEqual(expectedSettings)
   })

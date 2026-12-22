@@ -114,7 +114,8 @@ describe('Play command', () => {
 
     cy.getFrames()
       .should('have.length', 1)
-      .should('contain', 'No guide')
+      .should('contain', 'Not found')
+      .should('contain', "there doesn't seem to be any content about that")
   })
   it('can link to a specific slide', () => {
     cy.executeCommand(':clear')

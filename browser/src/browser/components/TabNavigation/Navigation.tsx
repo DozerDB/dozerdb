@@ -28,7 +28,6 @@ import {
 } from './styled'
 import {
   NavigationButtonContainer,
-  StyledCannyBadgeAnchor,
   StyledNavigationButton
 } from 'browser-components/buttons'
 import { GUIDE_DRAWER_ID } from 'shared/modules/sidebar/sidebarDuck'
@@ -52,7 +51,6 @@ export interface NavItem {
   title: string
   icon: (isOpen: boolean) => JSX.Element
   content: any
-  enableCannyBadge?: boolean
 }
 
 interface NavigationProps {
@@ -136,12 +134,6 @@ class Navigation extends Component<NavigationProps, NavigationState> {
         const isOpen = item.name.toLowerCase() === selectedDrawerName
         return (
           <div key={item.name}>
-            {item.enableCannyBadge ? (
-              <StyledCannyBadgeAnchor
-                data-testid={`navigationCanny${item.name}`}
-                data-canny-changelog
-              />
-            ) : null}
             <NavigationButtonContainer
               title={item.title}
               data-testid={`navigation${item.name}`}

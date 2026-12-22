@@ -18,8 +18,8 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { authLog, authRequestForSSO, downloadAuthLogs } from 'neo4j-client-sso'
-import React, { useEffect, useState } from 'react'
+import { authLog, downloadAuthLogs } from 'neo4j-client-sso'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 
 import { toKeyString } from 'neo4j-arc/common'
 
@@ -44,7 +44,9 @@ import {
   AuthenticationMethod,
   SSOProvider
 } from 'shared/modules/connections/connectionsDuck'
-import { AUTH_STORAGE_CONNECT_HOST } from 'shared/services/utils'
+import { beginSsoLogin } from 'shared/services/sso/pkceFlow'
+import { identityProviderHost } from 'shared/services/sso/providerOrigin'
+import { credentialServerKey } from 'shared/services/sso/ssoSession'
 import { hasReachableServer, Neo4jError } from 'neo4j-driver'
 import AutoExecButton from '../auto-exec-button'
 import { SmallSpinnerIcon } from 'browser-components/icons/LegacyIcons'
@@ -60,6 +62,8 @@ interface ConnectFormProps {
   allowedAuthMethods: AuthenticationMethod[]
   authenticationMethod: string
   host: string
+  // Whether host is the server that served this Browser page.
+  hostServedThisBrowser: boolean
   onAuthenticationMethodChange: (event: any) => void
   onConnectClick: (doneFn?: () => void) => void
   onHostChange: (fallbackScheme: string, newHost: string) => void
@@ -146,6 +150,16 @@ export async function boltReachabilityCheck(url: string, secure?: boolean) {
   }
 }
 
+// A server other than the one that served Browser lists its own providers: the button also names the identity
+// provider's host, so that the user sees where the sign-in goes before choosing it.
+function ssoButtonLabel(
+  provider: SSOProvider,
+  hostServedThisBrowser: boolean
+): string {
+  const idpHost = hostServedThisBrowser ? null : identityProviderHost(provider)
+  return idpHost ? `${provider.name} (${idpHost})` : provider.name
+}
+
 export default function ConnectForm(props: ConnectFormProps): JSX.Element {
   const [scheme, setScheme] = useState(
     props.allowedSchemes ? `${getScheme(props.host)}://` : ''
@@ -223,6 +237,25 @@ export default function ConnectForm(props: ConnectFormProps): JSX.Element {
 
   const { SSOError, SSOProviders, SSOLoading } = props
   const [SSORedirectError, setRedirectError] = useState('')
+  // Signing in to a server that did not serve this Browser hands it the access token: its provider buttons
+  // appear only after the user confirms that server, and a confirmation holds for that one server only.
+  const [confirmedTarget, setConfirmedTarget] = useState<string | null>(null)
+  const targetKey = credentialServerKey(props.host)
+  const targetConfirmed =
+    props.hostServedThisBrowser || confirmedTarget === targetKey
+  // Any edit of the address asks again.
+  useEffect(() => setConfirmedTarget(null), [props.host])
+
+  // The password field is not controlled by React, which would copy every keystroke into the element's value
+  // attribute (readable by style sheets and markup serialisers). It is filled through its value property when
+  // it appears, and it is a new field (the form's password, emptied by then) whenever the address names another
+  // credential server.
+  const passwordKey = credentialServerKey(props.host)
+  const passwordPrefill = useRef(props.password)
+  passwordPrefill.current = props.password
+  const fillPassword = useCallback((input: HTMLInputElement | null) => {
+    if (input) input.value = passwordPrefill.current ?? ''
+  }, [])
 
   const [reachabilityState, setReachablityState] = useState<
     'no_attempt' | 'loading' | 'probablyFailed' | 'failed' | 'succeeded'
@@ -360,9 +393,10 @@ export default function ConnectForm(props: ConnectFormProps): JSX.Element {
             <StyledConnectionLabel>
               Password
               <StyledConnectionTextInput
+                key={passwordKey}
+                ref={fillPassword}
                 data-testid="password"
                 onChange={props.onPasswordChange}
-                defaultValue={props.password}
                 type="password"
                 autoComplete="off"
               />
@@ -372,6 +406,28 @@ export default function ConnectForm(props: ConnectFormProps): JSX.Element {
 
         {props.authenticationMethod === SSO &&
           !SSOLoading &&
+          SSOProviders.length > 0 &&
+          !targetConfirmed && (
+            // Signing in hands the access token to the connect URL's server: ask before offering a sign-in
+            // to a server that is not the one that served this Browser.
+            <StyledConnectionFormEntry data-testid="ssoTargetNotice">
+              <div>
+                Send your sign-in to {props.host}? It is not the server that
+                served this Browser, and signing in gives it your identity
+                provider access token. Continue only if you trust it.
+              </div>
+              <FormButton
+                data-testid="ssoTargetConfirm"
+                onClick={() => setConfirmedTarget(targetKey)}
+                style={{ width: '200px' }}
+              >
+                Continue
+              </FormButton>
+            </StyledConnectionFormEntry>
+          )}
+        {props.authenticationMethod === SSO &&
+          !SSOLoading &&
+          targetConfirmed &&
           SSOProviders.filter(provider => {
             return 'visible' in provider ? provider.visible : true
           }).map((provider: SSOProvider) => (
@@ -379,15 +435,14 @@ export default function ConnectForm(props: ConnectFormProps): JSX.Element {
               <FormButton
                 onClick={() => {
                   props.onSSOProviderClicked()
-                  sessionStorage.setItem(AUTH_STORAGE_CONNECT_HOST, props.host)
-                  authRequestForSSO(provider).catch(e => {
+                  beginSsoLogin(provider, props.host).catch(e => {
                     authLog(e.message)
                     setRedirectError(e.message)
                   })
                 }}
                 style={{ width: '200px' }}
               >
-                {provider.name}
+                {ssoButtonLabel(provider, props.hostServedThisBrowser)}
               </FormButton>
             </StyledSSOButtonContainer>
           ))}

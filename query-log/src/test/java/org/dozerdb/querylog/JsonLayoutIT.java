@@ -21,6 +21,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import org.dozerdb.querylog.inventory.FieldInventory;
 import org.dozerdb.querylog.inventory.ReleaseLines;
 import org.junit.jupiter.api.AfterAll;
@@ -196,7 +197,8 @@ class JsonLayoutIT {
 
     @Test
     void aFailedQueryWritesOneErrorEntryWithTheErrorInfoTreeTheFailureReasonAndTheStackTrace() {
-        String query = "MATCH (n) RETURN m";
+        // A statement that parses and fails while running: the entry carries Neo4j's own reason and stack trace.
+        String query = "UNWIND [0] AS zero RETURN 1 / zero AS failedInJson";
         assertThatThrownBy(() -> run(query)).isInstanceOf(ClientException.class);
         String sentinel = QueryLogFile.sentinelQuery();
         run(sentinel);
@@ -206,57 +208,77 @@ class JsonLayoutIT {
         assertThat(failed).as("exactly one failed-query entry").hasSize(1);
         JsonNode entry = failed.get(0);
         assertMatchesInventory(entry, "fail", "ERROR");
-        assertThat(entry.get("failureReason").asText()).contains("Variable `m` not defined");
+        assertThat(entry.get("failureReason").asText()).contains("/ by zero");
         JsonNode errorInfo = entry.get("errorInfo");
         assertThat(errorInfo.isObject())
                 .as("errorInfo is the GQLSTATUS tree: %s", entry)
                 .isTrue();
-        if (INVENTORY.tier("errorInfo", LINE).equals("partial")) {
-            // errorInfo is Partial where Neo4j raises "Variable not defined" without a GQL status of its own (5.26):
-            // the router reports the default status, with no position and no cause. The positioned-status test below
-            // shows the tree of a failure that has one.
+        assertThat(errorInfo.get("GQLSTATUS").asText()).hasSize(5);
+        assertThat(entry.get("stacktrace").asText()).contains("/ by zero");
+    }
+
+    @Test
+    void aStatementRefusedInSemanticAnalysisFailsClosedWithItsErrorInfoTreeAndNoStackTrace() {
+        String tag = "json_refused_" + UUID.randomUUID().toString().replace("-", "");
+        String query = "MATCH (n) RETURN m";
+        runRefused(query, tag);
+        JsonNode entry = refusedEntry(tag);
+
+        assertMatchesInventory(entry, "fail", "ERROR");
+        assertThat(entry.get("query").asText()).isEqualTo(WithheldEntryIT.WITHHELD);
+        assertThat(entry.get("queryParameters").asText()).isEqualTo("{" + tag + ": '******'}");
+        assertThat(entry.has("stacktrace")).as("no stack trace: %s", entry).isFalse();
+        assertThat(entry.toString()).as("nothing quotes the statement").doesNotContain("RETURN m");
+        JsonNode errorInfo = entry.get("errorInfo");
+        if (LINE == ReleaseLines.LTS) {
+            // Neo4j 5.26 raises "Variable not defined" without a GQL status of its own: the router reports the default
+            // status, with no position and no cause. The positioned-status test below shows the tree of a failure
+            // that has one.
             JsonNode shown = INVENTORY.jsonEntryOf("router-raised-error");
             assertThat(errorInfo.get("GQLSTATUS"))
                     .isEqualTo(shown.get("errorInfo").get("GQLSTATUS"));
             assertThat(errorInfo.has("position")).as("%s", errorInfo).isFalse();
             assertThat(errorInfo.has("cause")).as("%s", errorInfo).isFalse();
             // The compatibility page shows this entry as the shape of a router-raised error; its line is what the
-            // layout writes, apart from the time, the ids, the timings and the source.
+            // layout writes, apart from the time, the ids, the timings, the source and the parameters.
             for (String key : List.of("level", "type", "event", "database", "query", "failureReason", "errorInfo")) {
                 assertThat(entry.get(key)).as("%s of %s", key, entry).isEqualTo(shown.get(key));
             }
-        } else {
-            // Neo4j reports the syntax error (42001) with the undefined variable (42N62) as its cause; the manual's
-            // example shows the inner object alone. The tree is written as Neo4j nests it.
-            assertThat(errorInfo.get("GQLSTATUS").asText()).isEqualTo("42001");
-            assertThat(errorInfo.get("classification").asText()).isEqualTo("CLIENT_ERROR");
-            assertThat(errorInfo.get("position").get("column").asInt()).isEqualTo(18);
-            assertThat(errorInfo.get("position").get("offset").asInt()).isEqualTo(17);
-            assertThat(errorInfo.get("position").get("line").asInt()).isEqualTo(1);
-            JsonNode cause = errorInfo.get("cause");
-            assertThat(cause.get("GQLSTATUS").asText()).isEqualTo("42N62");
-            assertThat(cause.get("statusDescription").asText())
-                    .contains("variable not defined. Variable `m` not defined.");
-            assertThat(cause.get("classification").asText()).isEqualTo("CLIENT_ERROR");
-            assertThat(cause.has("cause")).isFalse();
+            return;
         }
-        assertThat(entry.get("stacktrace").asText()).startsWith("org.neo4j.exceptions.SyntaxException");
+        // Neo4j reports the syntax error (42001) with the undefined variable (42N62) as its cause; the manual's
+        // example shows the inner object alone. The tree is written as Neo4j nests it, each level with the standard
+        // description of its code, and the reason is the code and the position.
+        assertThat(entry.get("failureReason").asText())
+                .isEqualTo("42001: error: syntax error or access rule violation - invalid syntax"
+                        + " (line 1, column 18, offset 17)");
+        assertThat(errorInfo.get("GQLSTATUS").asText()).isEqualTo("42001");
+        assertThat(errorInfo.get("statusDescription").asText())
+                .isEqualTo("error: syntax error or access rule violation - invalid syntax");
+        assertThat(errorInfo.get("classification").asText()).isEqualTo("CLIENT_ERROR");
+        assertThat(errorInfo.get("position").get("column").asInt()).isEqualTo(18);
+        assertThat(errorInfo.get("position").get("offset").asInt()).isEqualTo(17);
+        assertThat(errorInfo.get("position").get("line").asInt()).isEqualTo(1);
+        JsonNode cause = errorInfo.get("cause");
+        assertThat(cause.get("GQLSTATUS").asText()).isEqualTo("42N62");
+        assertThat(cause.get("statusDescription").asText())
+                .isEqualTo("error: syntax error or access rule violation - variable not defined");
+        assertThat(cause.get("classification").asText()).isEqualTo("CLIENT_ERROR");
+        assertThat(cause.has("cause")).isFalse();
     }
 
     @Test
     void aFailureWithAPositionedStatusCarriesThePositionAtEveryLevelOfTheErrorInfoTree() {
-        // An unaliased WITH item is reported with a GQL status and its position on both release lines.
-        String query = "WITH 1 RETURN 1 AS positioned";
-        assertThatThrownBy(() -> run(query)).isInstanceOf(ClientException.class);
-        String sentinel = QueryLogFile.sentinelQuery();
-        run(sentinel);
-        queryLog.awaitJsonEntryWhere("the sentinel", entry -> isEntryOf(entry, "success", sentinel));
+        // An unaliased WITH item is reported with a GQL status and its position on both release lines. It is refused
+        // in semantic analysis, so its entry fails closed and the reason is the code and the position.
+        String tag = "json_positioned_" + UUID.randomUUID().toString().replace("-", "");
+        runRefused("WITH 1 RETURN 1 AS positioned", tag);
+        JsonNode entry = refusedEntry(tag);
 
-        List<JsonNode> failed = queryLog.jsonEntriesWhere(entry -> isEntryOf(entry, "fail", query));
-        assertThat(failed).as("exactly one failed-query entry").hasSize(1);
-        JsonNode entry = failed.get(0);
         assertMatchesInventory(entry, "fail", "ERROR");
-        assertThat(entry.get("failureReason").asText()).contains("Expression in WITH must be aliased (use AS)");
+        assertThat(entry.get("failureReason").asText())
+                .isEqualTo("42001: error: syntax error or access rule violation - invalid syntax"
+                        + " (line 1, column 6, offset 5)");
         JsonNode errorInfo = entry.get("errorInfo");
         assertThat(errorInfo.get("GQLSTATUS").asText()).as("%s", entry).isEqualTo("42001");
         assertThat(errorInfo.get("classification").asText()).isEqualTo("CLIENT_ERROR");
@@ -267,6 +289,26 @@ class JsonLayoutIT {
         assertThat(cause.get("GQLSTATUS").asText()).isEqualTo("42N21");
         assertThat(cause.get("position").get("offset").asInt()).isEqualTo(5);
         assertThat(cause.has("cause")).isFalse();
+    }
+
+    /** Runs a statement the server refuses before it has an obfuscated view, tagged with a parameter of its own. */
+    private static void runRefused(String query, String tag) {
+        try (Session session = driver.session()) {
+            assertThatThrownBy(() -> session.run(query, Map.of(tag, 1)).consume())
+                    .isInstanceOf(ClientException.class);
+        }
+        String sentinel = QueryLogFile.sentinelQuery();
+        run(sentinel);
+        queryLog.awaitJsonEntryWhere("the sentinel", entry -> isEntryOf(entry, "success", sentinel));
+    }
+
+    /** The one failed-query entry whose obfuscated parameters name {@code tag}: its text is withheld. */
+    private static JsonNode refusedEntry(String tag) {
+        List<JsonNode> failed =
+                queryLog.jsonEntriesWhere(entry -> entry.path("event").asText().equals("fail")
+                        && entry.path("queryParameters").asText().contains(tag));
+        assertThat(failed).as("exactly one failed-query entry").hasSize(1);
+        return failed.get(0);
     }
 
     @Test

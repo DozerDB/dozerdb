@@ -30,7 +30,7 @@ import {
 } from './boltWorkerMessages'
 import { addTypesAsField, setupBoltWorker } from './setup-bolt-worker'
 import { cancelTransaction as globalCancelTransaction } from './transactions'
-import { NATIVE } from 'services/bolt/boltHelpers'
+import { NATIVE, SSO } from 'services/bolt/boltHelpers'
 import {
   Connection,
   onLostConnection
@@ -38,10 +38,17 @@ import {
 import BoltWorkerModule from 'shared/services/bolt/boltWorker'
 import { backgroundTxMetadata } from './txMetadata'
 import { getGlobalDrivers } from './globalDrivers'
+import { getSsoAuthToken } from 'shared/services/sso/ssoSession'
 import { BoltConnectionError } from 'services/exceptions'
 import { isBoltConnectionErrorCode } from './boltConnectionErrors'
 
 let connectionProperties: {} | null = null
+// Every closeConnection starts a new epoch. An attempt to connect that a close overtook decides nothing: it neither
+// becomes the connection nor clears the one a later attempt opened. boltConnection.ts keeps its own epoch for the
+// drivers, because that module also runs in every Cypher worker, where this one does not; on the page one close
+// advances both. This one also serves the connection recovery (connectionEpoch below), and keeping it here lets
+// the tests of this module replace boltConnection.
+let epoch = 0
 let _useDb: string | null = null
 const boltWorkPool = new WorkPool(() => new BoltWorkerModule(), 10)
 
@@ -50,21 +57,28 @@ function openConnection(
   opts = {},
   onLostConnection?: (error: Error) => void
 ): Promise<void> {
+  const openedIn = epoch
   return new Promise<void>((resolve, reject) => {
     boltConnection
       .openConnection(props, opts, onLostConnection)
       .then(() => {
+        if (openedIn !== epoch) return reject(BoltConnectionError())
         connectionProperties = {
           authenticationMethod: props.authenticationMethod || NATIVE,
           username: props.username,
           password: props.password,
+          // Cypher workers cannot see the main thread's single sign-on session; they receive its bearer
+          // in memory with each request and never store it.
+          ...(props.authenticationMethod === SSO
+            ? { ssoAuth: getSsoAuthToken() }
+            : {}),
           host: props.host,
           opts
         }
         resolve()
       })
       .catch(e => {
-        connectionProperties = null
+        if (openedIn === epoch) connectionProperties = null
         reject(e)
       })
   })
@@ -222,7 +236,10 @@ export default {
   useDb: (db: any) => (_useDb = db),
   directConnect: boltConnection.directConnect,
   openConnection,
+  /** Changes whenever the connection is closed: work started for one connection checks it before acting. */
+  connectionEpoch: () => epoch,
   closeConnection: () => {
+    epoch++
     connectionProperties = null
     boltConnection.closeGlobalConnection()
     closeConnectionInWorkers()

@@ -17,6 +17,10 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
 import React, { Component } from 'react'
 import { connect } from 'react-redux'
 import { withBus } from 'react-suber'
@@ -27,6 +31,7 @@ import { Duration } from 'neo4j-driver'
 import { GlobalState } from 'project-root/src/shared/globalState'
 import { gte } from 'semver'
 import { NEO4J_BROWSER_USER_ACTION_QUERY } from 'services/bolt/txMetadata'
+import { quoteCypherString } from 'services/utils'
 import {
   CONNECTED_STATE,
   getConnectionState
@@ -200,7 +205,7 @@ export class QueriesFrame extends Component<
       CYPHER_REQUEST,
       {
         query: `TERMINATE TRANSACTIONS ${queryIdList
-          .map(q => `"${q}"`)
+          .map(quoteCypherString)
           .join(',')}`,
         queryType: NEO4J_BROWSER_USER_ACTION_QUERY
       },

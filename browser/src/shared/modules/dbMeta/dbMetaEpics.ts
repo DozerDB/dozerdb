@@ -92,7 +92,6 @@ import {
   getCurrentDatabase
 } from 'shared/utils/selectors'
 import { isBoltConnectionErrorCode } from 'services/bolt/boltConnectionErrors'
-import { trackPageLoad } from '../preview/previewDuck'
 
 function handleConnectionError(store: any, e: any) {
   if (!e.code || isBoltConnectionErrorCode(e.code)) {
@@ -510,12 +509,6 @@ export const serverConfigEpic = (some$: any, store: any) =>
             store.dispatch(triggerCredentialsTimeout())
           }
 
-          setTimeout(() => {
-            // Track page load after server config is done
-            // setTimeout ensures telemetry settings have been propagated to the App
-            store.dispatch(trackPageLoad())
-          })
-
           return Rx.Observable.of(null)
         })
     })
@@ -540,11 +533,6 @@ export const cleanupSettings = (
     ), // default true
     retainEditorHistory: !isConfigValFalsy(
       rawSettings['browser.retain_editor_history']
-    ), // default true
-    // Info: clients.allow_telemetry in versions < 5.0, client.allow_telemetry in versions >= 5.0
-    allowTelemetry: !(
-      isConfigValFalsy(rawSettings['clients.allow_telemetry']) ||
-      isConfigValFalsy(rawSettings['client.allow_telemetry'])
     ), // default true
     authEnabled: !isConfigValFalsy(rawSettings['dbms.security.auth_enabled']), // default true
     // Info: in versions < 5.0 exists and defaults to false, in versions >= 5.0 is removed and always true

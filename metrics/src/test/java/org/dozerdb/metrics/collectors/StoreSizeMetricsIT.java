@@ -76,9 +76,13 @@ class StoreSizeMetricsIT {
     }
 
     /**
-     * Two megabytes of string properties: the commit appends them to the transaction log, so the total size grows at
-     * once, and the checkpoint that follows flushes the string store's new pages to disk, so the database size grows
-     * too.
+     * Two megabytes of string properties: the checkpoint that follows the commit flushes the string store's new pages
+     * to disk, so the database size grows, and the total size, which covers the store files, grows with it. Neither
+     * has to have grown when the commit returns: the store files grow at the flush, and the transaction log, which the
+     * commit appends to, grows on disk only where Neo4j has not preallocated it ({@code db.tx_log.preallocate}, which
+     * takes effect on Linux). The two sizes before the write are read one after the other, and a checkpoint of earlier
+     * work may flush between the two reads, so the test waits until both have grown rather than reading one as soon
+     * as the other has.
      */
     @Test
     void writingDataGrowsTheTotalSizeAndTheDatabaseSizeOnceTheCheckpointFlushesIt() {
@@ -94,12 +98,17 @@ class StoreSizeMetricsIT {
         }
 
         Await.until(
-                "store.size.database grows once the checkpoint flushes the written pages",
-                () -> gauge("database") > database);
+                "store.size.database and store.size.total grow once the checkpoint flushes the written pages",
+                () -> gauge("database") > database && gauge("total") > total);
+        assertThat(gauge("database"))
+                .as("store.size.database grows with the store")
+                .isGreaterThan(database);
         assertThat(gauge("total"))
                 .as("store.size.total grows with the logs and the store")
                 .isGreaterThan(total);
-        assertThat(gauge("total")).as("total still covers database").isGreaterThanOrEqualTo(gauge("database"));
+        // The store files only grow, so the total size read second covers the database size read first.
+        long databaseNow = gauge("database");
+        assertThat(gauge("total")).as("total still covers database").isGreaterThanOrEqualTo(databaseNow);
     }
 
     /** The later manual's name for the total size, {@code store.size.full}, is not an Operations Manual 5 row. */

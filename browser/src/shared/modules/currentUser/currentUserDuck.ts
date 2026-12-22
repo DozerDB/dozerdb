@@ -21,13 +21,10 @@ import {
   DB_META_DONE,
   SERVER_VERSION_READ,
   SYSTEM_DB,
+  getRawVersion,
   supportsMultiDb
 } from '../dbMeta/dbMetaDuck'
-import {
-  FIRST_MULTI_DB_SUPPORT,
-  FIRST_NO_MULTI_DB_SUPPORT,
-  getShowCurrentUserProcedure
-} from '../features/versionedFeatures'
+import { getShowCurrentUserQuery } from '../features/versionedFeatures'
 import bolt from 'services/bolt/bolt'
 import { APP_START } from 'shared/modules/app/appDuck'
 import {
@@ -100,9 +97,7 @@ export const getCurrentUserEpic = (some$: any, store: any) =>
         try {
           const hasMultidb = supportsMultiDb(store.getState())
           const res = await bolt.backgroundWorkerlessRoutedRead(
-            getShowCurrentUserProcedure(
-              hasMultidb ? FIRST_MULTI_DB_SUPPORT : FIRST_NO_MULTI_DB_SUPPORT
-            ),
+            getShowCurrentUserQuery(getRawVersion(store.getState())),
             { useDb: hasMultidb ? SYSTEM_DB : undefined },
             store
           )
@@ -114,7 +109,7 @@ export const getCurrentUserEpic = (some$: any, store: any) =>
       })
     })
     .map((result: any) => {
-      if (!result) return { type: CLEAR }
+      if (!result?.records.length) return { type: CLEAR }
       const keys = result.records[0].keys
 
       const username = keys.includes('username')

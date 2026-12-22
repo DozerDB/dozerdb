@@ -5,13 +5,13 @@
   <parent>
     <groupId>org.dozerdb</groupId>
     <artifactId>dozerdb-core-parent</artifactId>
-    <version>5.26.33-1.2.1</version>
+    <version>5.26.35-2.0.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
 
   <artifactId>dozerdb-core</artifactId>
-  <version>5.26.33-1.2.1</version>
+  <version>5.26.35-2.0.0</version>
 
   <name>DozerDB</name>
   <description>Enhances Neo4j Community (AKA Core) with enterprise features.</description>
@@ -19,6 +19,11 @@
 
   <properties>
     <moduleName>org.neo4j.community</moduleName>
+    <!-- Nimbus JOSE + JWT (Apache 2.0) is relocated into this JAR; the Neo4j parent manages no version for it. -->
+    <nimbus-jose-jwt.version>10.10</nimbus-jose-jwt.version>
+    <!-- Shading rewrites this JAR on every package. A fixed archive timestamp keeps a repeated package
+         byte-identical to the installed and archived copy, which the release checks compare whole. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <skip-scalastyle>true</skip-scalastyle>
   </properties>
 
@@ -26,6 +31,91 @@
   <build>
     <finalName>dozerdb-core-${dozerdb-core.version}</finalName>
     <plugins>
+      <!-- The approved lifecycle patch modifies only pinned Community build output. -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-dependency-plugin</artifactId>
+        <version>3.9.0</version>
+        <executions>
+          <execution>
+            <id>pinned-kernel-lifecycle-source</id>
+            <goals>
+              <goal>copy</goal>
+            </goals>
+            <phase>generate-sources</phase>
+            <configuration>
+              <artifactItems>
+                <artifactItem>
+                  <groupId>org.neo4j</groupId>
+                  <artifactId>neo4j-kernel</artifactId>
+                  <version>${neo4j.version}</version>
+                  <classifier>sources</classifier>
+                  <type>jar</type>
+                  <outputDirectory>${project.build.directory}/lifecycle-upstream</outputDirectory>
+                  <destFileName>kernel-sources.jar</destFileName>
+                </artifactItem>
+              </artifactItems>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>exec-maven-plugin</artifactId>
+        <version>3.5.1</version>
+        <executions>
+          <execution>
+            <id>generate-kernel-lifecycle</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <phase>generate-sources</phase>
+            <configuration>
+              <executable>python3</executable>
+              <arguments>
+                <argument>${project.basedir}/../scripts/kernel-lifecycle.py</argument>
+                <argument>${project.build.directory}/lifecycle-upstream/kernel-sources.jar</argument>
+                <argument>${project.build.directory}/generated-sources/lifecycle</argument>
+                <argument>${project.build.outputDirectory}</argument>
+              </arguments>
+            </configuration>
+          </execution>
+          <execution>
+            <id>kernel-lifecycle-class-manifest</id>
+            <goals>
+              <goal>exec</goal>
+            </goals>
+            <phase>process-classes</phase>
+            <configuration>
+              <executable>python3</executable>
+              <arguments>
+                <argument>${project.basedir}/../scripts/kernel-lifecycle.py</argument>
+                <argument>--manifest</argument>
+                <argument>${project.build.outputDirectory}</argument>
+              </arguments>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+      <plugin>
+        <groupId>org.codehaus.mojo</groupId>
+        <artifactId>build-helper-maven-plugin</artifactId>
+        <version>3.6.1</version>
+        <executions>
+          <execution>
+            <id>kernel-lifecycle-source-root</id>
+            <goals>
+              <goal>add-source</goal>
+            </goals>
+            <phase>generate-sources</phase>
+            <configuration>
+              <sources>
+                <source>${project.build.directory}/generated-sources/lifecycle</source>
+              </sources>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
       <plugin>
         <groupId>net.alchim31.maven</groupId>
         <artifactId>scala-maven-plugin</artifactId>
@@ -108,11 +198,69 @@
           </execution>
         </executions>
       </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-shade-plugin</artifactId>
+        <!-- The version is the one the Neo4j parent manages, as for every other module of this reactor. -->
+        <executions>
+          <execution>
+            <goals>
+              <goal>shade</goal>
+            </goals>
+            <phase>package</phase>
+            <configuration>
+              <createDependencyReducedPom>false</createDependencyReducedPom>
+              <artifactSet>
+                <includes>
+                  <include>com.nimbusds:nimbus-jose-jwt</include>
+                </includes>
+              </artifactSet>
+              <relocations>
+                <relocation>
+                  <pattern>com.nimbusds</pattern>
+                  <shadedPattern>org.dozerdb.security.shaded.nimbusds</shadedPattern>
+                </relocation>
+              </relocations>
+              <filters>
+                <filter>
+                  <artifact>*:*</artifact>
+                  <excludes>
+                    <exclude>META-INF/*.SF</exclude>
+                    <exclude>META-INF/*.DSA</exclude>
+                    <exclude>META-INF/*.RSA</exclude>
+                    <exclude>module-info.class</exclude>
+                    <exclude>META-INF/versions/**/module-info.class</exclude>
+                  </excludes>
+                </filter>
+              </filters>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
     </plugins>
   </build>
 
 
   <dependencies>
+    <dependency>
+      <groupId>com.nimbusds</groupId>
+      <artifactId>nimbus-jose-jwt</artifactId>
+      <version>${nimbus-jose-jwt.version}</version>
+      <!-- Core relocates this complete dependency; consumers must not package an unrelocated duplicate. -->
+      <optional>true</optional>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-http</artifactId>
+      <!-- ExactHeaderConnections uses Jetty's HTTP/1.1 parser. The Neo4j 5.26 parent manages no version for this
+           module, so it takes the parent's Jetty version property, as jetty-server does. -->
+      <version>${jetty.version}</version>
+    </dependency>
+    <dependency>
+      <groupId>org.eclipse.jetty</groupId>
+      <artifactId>jetty-server</artifactId>
+      <!-- ExactHeaderConnections uses Jetty's HTTP/1.1 connection; the version is the one the Neo4j parent manages. -->
+    </dependency>
     <dependency>
       <groupId>org.neo4j.build</groupId>
       <artifactId>resources</artifactId>
@@ -247,6 +395,12 @@
     </dependency>
     <dependency>
       <groupId>org.neo4j</groupId>
+      <artifactId>log-test-utils</artifactId>
+      <version>${neo4j.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.neo4j</groupId>
       <artifactId>test-utils</artifactId>
       <version>${neo4j.version}</version>
       <scope>test</scope>
@@ -255,6 +409,11 @@
       <groupId>org.neo4j</groupId>
       <artifactId>io-test-utils</artifactId>
       <version>${neo4j.version}</version>
+      <scope>test</scope>
+    </dependency>
+    <dependency>
+      <groupId>org.neo4j.driver</groupId>
+      <artifactId>neo4j-java-driver</artifactId>
       <scope>test</scope>
     </dependency>
     <dependency>

@@ -47,7 +47,6 @@ import { getListProcedureQuery } from 'shared/modules/cypher/functionsAndProcedu
 import * as editor from 'project-root/src/shared/modules/editor/editorDuck'
 import { getParams } from 'project-root/src/shared/modules/params/paramsDuck'
 import { BrowserRequestResult } from 'project-root/src/shared/modules/requests/requestsDuck'
-import { GENERATE_SET_MISSING_PARAMS_TEMPLATE } from 'project-root/src/shared/modules/udc/udcDuck'
 import {
   isImplicitTransactionError,
   isNoDbAccessError,
@@ -110,10 +109,6 @@ class ErrorsViewComponent extends Component<ErrorsViewProps> {
       return null
     }
 
-    const handleSetMissingParamsTemplateHelpMessageClick = () => {
-      bus.send(GENERATE_SET_MISSING_PARAMS_TEMPLATE, undefined)
-    }
-
     return (
       <StyledHelpFrame nested={depth > 0}>
         <StyledHelpContent>
@@ -165,9 +160,6 @@ class ErrorsViewComponent extends Component<ErrorsViewProps> {
               error={error}
               params={params}
               setEditorContent={setEditorContent}
-              onTemplateHelpMessageClick={
-                handleSetMissingParamsTemplateHelpMessageClick
-              }
             />
           )}
         </StyledHelpContent>

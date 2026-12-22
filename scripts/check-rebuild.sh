@@ -8,8 +8,8 @@ scripts/browser-jar.sh
 [[ ! -e "browser/mvn/browser/$PROBE" ]]
 trap 'rm -f "browser/mvn/browser/$PROBE"' EXIT
 printf 'temporary packaging regression probe\n' > "browser/mvn/browser/$PROBE"
-scripts/maven.sh -f "$ROOT/browser/pom.xml" install -DskipTests
-scripts/maven.sh -pl plugin -am package -DskipTests
+scripts/maven.sh --checkout-repository -f "$ROOT/browser/pom.xml" install -DskipTests
+scripts/maven.sh --checkout-repository -pl plugin -am install -DskipTests
 python3 - <<'PY'
 import sys
 from zipfile import ZipFile
@@ -21,7 +21,7 @@ with ZipFile(f'plugin/target/dozerdb-plugin-{version}.jar') as jar:
 print('PASS: probe present in first shaded package')
 PY
 scripts/browser-jar.sh
-scripts/maven.sh -pl plugin -am package -DskipTests
+scripts/maven.sh --checkout-repository -pl plugin -am install -DskipTests
 python3 scripts/check-jars.py
 python3 - <<'PY'
 import sys

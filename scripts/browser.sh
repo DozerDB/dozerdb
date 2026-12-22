@@ -11,4 +11,9 @@ fi
 [[ $("$BROWSER_NODE" "$BROWSER_YARN" --version) == 1.22.22 ]] || { echo 'Browser requires Yarn 1.22.22' >&2; exit 1; }
 export PATH="$(dirname "$BROWSER_NODE"):$ROOT/.build/browser-tools/node_modules/.bin:$PATH"
 cd "$ROOT/browser"
+if [[ ${1:-} == install ]]; then
+  # Yarn's package cache belongs to the user, not to the checkout, and installs at the same time corrupt it:
+  # installs of every checkout that shares .build take turns. Builds and tests do not wait.
+  exec "$BROWSER_NODE" "$BROWSER_YARN" --mutex "file:$ROOT/.build/browser-install.mutex" "$@"
+fi
 exec "$BROWSER_NODE" "$BROWSER_YARN" "$@"

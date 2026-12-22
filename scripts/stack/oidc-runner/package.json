@@ -1,0 +1,6 @@
+{
+  "name": "dozerdb-isolated-oidc-probe",
+  "private": true,
+  "type": "module",
+  "dependencies": { "playwright": "1.58.2", "neo4j-driver": "6.3.0" }
+}

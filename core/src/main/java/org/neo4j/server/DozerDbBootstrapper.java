@@ -9,8 +9,6 @@
  */
 package org.neo4j.server;
 
-import static org.neo4j.kernel.impl.factory.DbmsInfo.ENTERPRISE;
-
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
@@ -20,7 +18,6 @@ import org.neo4j.dbms.api.DatabaseManagementService;
 import org.neo4j.graphdb.config.Configuration;
 import org.neo4j.graphdb.facade.DatabaseManagementServiceFactory;
 import org.neo4j.graphdb.facade.GraphDatabaseDependencies;
-import org.neo4j.graphdb.factory.module.edition.DozerDbEditionModule;
 
 /**
  * The DozerDbBootstrapper class is an extension of Neo4j's NeoBootstrapper and serves as the foundation for initializing and configuring the DozerDB-enhanced version of the Neo4j database.
@@ -58,8 +55,7 @@ public class DozerDbBootstrapper extends NeoBootstrapper {
         }
         super.getLog().info(DOZERDB_MESSAGE);
 
-        DatabaseManagementServiceFactory facadeFactory =
-                new DatabaseManagementServiceFactory(ENTERPRISE, DozerDbEditionModule::new);
+        DatabaseManagementServiceFactory facadeFactory = new org.dozerdb.security.DozerDbManagementServiceFactory();
         return facadeFactory.build(config, daemonMode, dependencies);
     }
 

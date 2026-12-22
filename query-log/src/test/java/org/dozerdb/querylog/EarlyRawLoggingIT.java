@@ -99,11 +99,16 @@ class EarlyRawLoggingIT {
         assertThat(early.group("query")).isEqualTo(query);
         assertThat(early.group("parameters")).isEqualTo("{p: 'raw parameter'}");
 
+        String id = early.group("id");
         String end = queryLog.awaitEntryWhere(
-                "the failed-query entry of " + query, entry -> entry.contains(" ERROR ") && entry.contains(query));
+                "the failed-query entry id:" + id, entry -> entry.contains(" ERROR id:" + id + " - "));
         Matcher failed = END_ENTRY.matcher(end);
         assertThat(failed.matches()).as("the failed-query entry: %s", end).isTrue();
-        assertThat(failed.group("id")).isEqualTo(early.group("id"));
+        assertThat(failed.group("query"))
+                .as("the end entry fails closed: the text is withheld")
+                .isEqualTo(WithheldEntryIT.WITHHELD);
+        assertThat(failed.group("parameters")).isEqualTo("{p: '******'}");
+        assertThat(end).doesNotContain(query).doesNotContain("raw parameter");
         assertThat(failed.group("transaction"))
                 .as("Neo4j's own value for a query never bound")
                 .isEqualTo("-1");
@@ -149,7 +154,7 @@ class EarlyRawLoggingIT {
                 .contains(" - " + query + " - {p: 'parameter value'} - runtime=null - ");
         String end = queryLog.awaitEntryContaining("RETURN ****** AS text, $p AS parameter");
         assertThat(end)
-                .as("the end entry follows the obfuscation rules: literals masked, parameters not")
+                .as("the end entry follows the obfuscation rules: literals obfuscated, parameters not")
                 .matches(END_ENTRY)
                 .contains(" - RETURN ****** AS text, $p AS parameter - {p: 'parameter value'} - runtime=")
                 .doesNotContain(literal);
@@ -170,11 +175,12 @@ class EarlyRawLoggingIT {
         String id = idOf(start);
         String end = queryLog.awaitEntryWhere(
                 "the failed-query entry id:" + id, entry -> entry.contains(" ERROR id:" + id + " - "));
-        // The segment is empty; the stack trace that follows the line is Neo4j's exception, which quotes the query.
-        assertThat(end.lines().findFirst().orElseThrow())
-                .as("the end entry withholds the text of a query that could not be parsed: %s", end)
+        // The end entry fails closed: the marker, no message quoting the query and no stack trace.
+        assertThat(end)
+                .as("the end entry withholds the text of a statement that could not be obfuscated: %s", end)
                 .doesNotContain(query)
-                .contains("\t<none> -  -  - {} - runtime=null - {} - ");
+                .doesNotContain("\n")
+                .contains("\t<none> -  - " + WithheldEntryIT.WITHHELD + " - {} - runtime=null - {} - ");
     }
 
     @Test
@@ -189,7 +195,7 @@ class EarlyRawLoggingIT {
         String end = queryLog.awaitEntryContaining(statement.replace("'" + password + "'", "******"));
         assertThat(end).matches(END_ENTRY);
         assertThat(queryLog.endEntriesContaining(password))
-                .as("the end entry masks the password as always")
+                .as("the end entry obfuscates the password as always")
                 .isEmpty();
     }
 
@@ -204,7 +210,8 @@ class EarlyRawLoggingIT {
         String planned = "RETURN 'planned-after-the-change-" + token() + "' AS text";
         run(planned, Map.of());
         String failing = "RETURN planned_parse_failure_" + token() + " (";
-        runFailing(failing, Map.of());
+        String tag = "planned_" + token();
+        runFailing(failing, Map.of(tag, 1));
         runSentinel();
 
         List<String> starts = queryLog.startEntriesContaining(planned);
@@ -217,7 +224,11 @@ class EarlyRawLoggingIT {
         assertThat(queryLog.startEntriesContaining(failing))
                 .as("off, a query that fails to parse has no start entry")
                 .isEmpty();
-        assertThat(queryLog.endEntriesContaining(failing)).hasSize(1);
+        assertThat(queryLog.endEntriesContaining(tag))
+                .as("one failed-query entry, its text withheld and its parameter obfuscated")
+                .singleElement(org.assertj.core.api.InstanceOfAssertFactories.STRING)
+                .contains(" - " + WithheldEntryIT.WITHHELD + " - {" + tag + ": '******'} - ");
+        assertThat(queryLog.entriesContaining(failing)).isEmpty();
     }
 
     private static void earlyRawLogging(boolean enabled) {

@@ -17,9 +17,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
 
 /* global btoa */
-import { isNumber, trimEnd, trimStart } from 'lodash-es'
+import { isNumber } from 'lodash-es'
 import { URL } from 'whatwg-url' // Firefox & Chrome builtin URL doesn't handle bolt:// protocol properly https://bugs.chromium.org/p/chromium/issues/detail?id=869291
 
 import { CLOUD, DESKTOP, WEB } from 'shared/modules/app/appDuck'
@@ -259,13 +263,37 @@ export const canUseDOM = (): boolean =>
     window.document.createElement
   )
 
+/*
+ * DozerDB: the server replaces every \uXXXX escape in a statement before it lexes it, inside backtick identifiers
+ * and string literals too, so a name holding a literal "\u0060" would end its identifier early and run the rest of
+ * the name as Cypher. Names are written with each backslash as \u005c and backticks doubled (Neo4j 5.26.35's rule
+ * for identifiers), and with \\ and \" in string literals, so the server reads back exactly the name.
+ */
+export const quoteCypherIdentifier = (str: any): string =>
+  `\`${String(str).replace(/\\/g, '\\u005c').replace(/`/g, '``')}\``
+
 export const escapeCypherIdentifier = (str: any) =>
-  /^[A-Za-z][A-Za-z0-9_]*$/.test(str) ? str : `\`${str.replace(/`/g, '``')}\``
+  /^[A-Za-z][A-Za-z0-9_]*$/.test(str) ? str : quoteCypherIdentifier(str)
+
+export const quoteCypherString = (str: any): string =>
+  `"${String(str).replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+// Reads a name back as the server would: \uXXXX escapes are replaced in one pass, and a backslash that a backslash
+// escapes starts no escape.
+const decodeCypherUnicodeEscapes = (str: string): string =>
+  str.replace(/\\\\|\\u([0-9A-Fa-f]{4})/g, (match, hex) =>
+    hex ? String.fromCharCode(parseInt(hex, 16)) : match
+  )
+
+// Only the one pair of backticks that encloses a name is removed, so a name that starts or ends with a backtick
+// keeps it.
+const stripEnclosingBackticks = (s: string): string =>
+  s.length >= 2 && s.startsWith('`') && s.endsWith('`') ? s.slice(1, -1) : s
 
 export const unescapeCypherIdentifier = (str: any) =>
   [str]
-    .map(s => trimStart(s, '`'))
-    .map(s => trimEnd(s, '`'))
+    .map(decodeCypherUnicodeEscapes)
+    .map(stripEnclosingBackticks)
     .map(s => s.replace(/``/g, '`'))[0]
 
 export const parseTimeMillis = (timeWithOrWithoutUnit: any) => {
@@ -489,5 +517,3 @@ export function detectRuntimeEnv(win?: any, cloudDomains: string[] = []) {
 
   return WEB
 }
-
-export const isRunningE2ETest = (): boolean => !!window.Cypress

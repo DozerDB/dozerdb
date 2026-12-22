@@ -1,14 +1,14 @@
 {
   "repository": "https://github.com/neo4j/neo4j.git",
-  "tag": "5.26.33",
-  "commit": "bfaa0e65469914bf2d0fa74e3aa4c6849f51d95b",
-  "neo4jVersion": "5.26.33",
-  "dozerdbVersion": "1.2.1",
-  "distributionVersion": "5.26.33-1.2.1",
-  "patch": "patches/5.26.33.patch",
+  "tag": "5.26.35",
+  "commit": "d2f9c0e18a03a288258ace4297b4b983dddc24b2",
+  "neo4jVersion": "5.26.35",
+  "dozerdbVersion": "2.0.0",
+  "distributionVersion": "5.26.35-2.0.0",
+  "patch": "patches/5.26.35.patch",
   "snapshotOccurrences": 170,
   "pluginTestArchive": {
-    "url": "https://dist.neo4j.org/neo4j-community-5.26.33-unix.tar.gz",
-    "sha256": "db8f7ab2eab05109c87d8bb2096e14100532e5701a76d56257f06301569b6c26"
+    "url": "https://dist.neo4j.org/neo4j-community-5.26.35-unix.tar.gz",
+    "sha256": "974b2233bcfe9e7527dbe9aa2e4e5bb648f84156af55d8e986b946dcbb07822b"
   }
 }

@@ -43,14 +43,7 @@ jest.mock('./styled', () => {
 describe('App', () => {
   test('App loads', async () => {
     // Given
-    const props = {
-      store,
-      telemetrySettings: {
-        allowUserStats: false,
-        allowCrashReporting: false,
-        source: 'BROWSER_SETTING'
-      }
-    }
+    const props = { store }
 
     // When
     const { getByText } = render(<App {...props} />)

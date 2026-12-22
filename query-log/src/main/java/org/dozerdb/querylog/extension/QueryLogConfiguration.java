@@ -15,7 +15,7 @@ import org.dozerdb.querylog.entry.AnnotationDataFormat;
 import org.dozerdb.querylog.entry.DetailLevel;
 
 /**
- * The eleven {@code db.logs.query.*} values in force, as one immutable record. The module declares no setting of its
+ * The ten {@code db.logs.query.*} values in force, as one immutable record. The module declares no setting of its
  * own: the upstream adapter reads Community's declarations and rebuilds this whole record whenever any one of them
  * changes through {@code dbms.setConfigValue}, so a monitor event reads one reference once and decides from a
  * consistent set of values; a change applies to the next event without a restart. The two detail levels and the two
@@ -30,7 +30,6 @@ import org.dozerdb.querylog.entry.DetailLevel;
  * @param parameterLoggingEnabled {@code db.logs.query.parameter_logging_enabled}: whether the parameters segment is
  *     written
  * @param maxParameterLength {@code db.logs.query.max_parameter_length}: the length each parameter value is cut to
- * @param obfuscateLiterals {@code db.logs.query.obfuscate_literals}: whether the query text's literals are masked
  * @param obfuscateErrors {@code db.logs.query.obfuscate_errors}: whether a failure is written as its status
  *     description alone
  * @param planDescriptionEnabled {@code db.logs.query.plan_description_enabled}: whether the plan table follows the
@@ -48,7 +47,6 @@ public record QueryLogConfiguration(
         Duration transactionThreshold,
         boolean parameterLoggingEnabled,
         int maxParameterLength,
-        boolean obfuscateLiterals,
         boolean obfuscateErrors,
         boolean planDescriptionEnabled,
         boolean earlyRawLoggingEnabled,

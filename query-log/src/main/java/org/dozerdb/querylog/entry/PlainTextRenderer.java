@@ -10,6 +10,7 @@
 package org.dozerdb.querylog.entry;
 
 import static org.dozerdb.querylog.entry.Rendering.appendText;
+import static org.dozerdb.querylog.entry.Rendering.name;
 
 /**
  * Renders a query entry as the {@code %m} of the plain-text line Neo4j's {@code PatternLayout} writes to
@@ -65,7 +66,7 @@ public final class PlainTextRenderer {
         line.append('\t');
         appendText(line, entry.database());
         line.append(" - ");
-        appendText(line, entry.executingUser());
+        appendText(line, name(entry.executingUser()));
         line.append(" - ");
         appendText(line, entry.queryText());
         if (entry.parameters() != null) {

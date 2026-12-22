@@ -13,6 +13,8 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -124,16 +126,21 @@ class PlanDescriptionIT {
     void aQueryThatFailsToCompileHasNoTable() {
         QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_query_plan, true);
         try {
+            // The text of a statement refused in semantic analysis is withheld, so its unique parameter finds it.
+            String tag = "undefinedWithPlan_" + UUID.randomUUID().toString().replace("-", "");
             String query = "MATCH (n:Person) RETURN undefinedWithPlan";
-            assertThatThrownBy(() -> run(query)).isInstanceOf(ClientException.class);
+            try (Session session = driver.session()) {
+                assertThatThrownBy(() -> session.run(query, Map.of(tag, 1)).consume())
+                        .isInstanceOf(ClientException.class);
+            }
             runSentinel();
 
-            List<String> entries = queryLog.endEntriesContaining(query);
+            List<String> entries = queryLog.endEntriesContaining(tag);
             assertThat(entries).hasSize(1);
             assertThat(entries.get(0))
-                    .as("a failed-query entry at ERROR with its stack trace and no table")
+                    .as("a failed-query entry at ERROR, failed closed, with no table")
                     .contains(" ERROR id:")
-                    .contains("\n\tat org.neo4j.")
+                    .doesNotContain("\n")
                     .doesNotContain("| Operator");
         } finally {
             QueryLogServers.setDynamic(neo4j, GraphDatabaseSettings.log_queries_query_plan, false);

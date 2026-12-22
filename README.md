@@ -6,8 +6,9 @@ adds capabilities that are otherwise reserved for the Enterprise edition:
 
 - **Multiple databases**: `CREATE`, `SHOW`, `STOP`, `START` and `DROP DATABASE`
   (up to `dbms.max_databases`, 100 by default).
-- **Schema constraints**: node and relationship property existence constraints,
-  node key constraints and property type constraints, enforced on every write.
+- **Schema constraints**: node and relationship key, property existence and
+  property type constraints, enforced on every write and checked against existing
+  data when created.
 - **DozerDB Browser**: the Neo4j Browser with DozerDB's multi-database and
   constraint features enabled.
 - **Metrics**: the `server.metrics.*` settings and the documented metrics, exported
@@ -18,6 +19,17 @@ adds capabilities that are otherwise reserved for the Enterprise edition:
   on by default ([query logging](docs/monitoring/query-logging.md)).
 - **Runtime configuration**: `dbms.setConfigValue`, Neo4j's procedure for changing
   a dynamic setting without a restart ([procedures](docs/procedures.md)).
+- **Roles and privileges**: with authentication enabled, built-in and custom
+  roles with Neo4j's `GRANT`, `DENY` and `REVOKE` commands
+  ([administration privileges](docs/security-administration.md)), a
+  [security log](docs/security-audit.md),
+  [OIDC access tokens and Browser single sign-on](docs/oidc-authentication.md)
+  ([try it with Keycloak](docs/sso-quickstart.md))
+  and an optional [hardened profile](docs/secure-connectors.md). An upgrade
+  keeps the access of existing accounts
+  ([upgrading an existing installation](docs/security-migration.md)).
+- **No telemetry**: the server and Browser
+  [report nothing](docs/telemetry.md), to Neo4j or to DozerDB.
 
 Every release also ships as a pre-packaged distribution: Neo4j Community built
 from source with the plugin and DozerDB Browser already installed, as standalone
@@ -32,12 +44,12 @@ The project site is <https://dozerdb.org>.
 | Branch | Tracks | Current release |
 | --- | --- | --- |
 | `main` | Neo4j calendar releases (`2026.x`) | see the `main` branch |
-| `lts/5.26` | Neo4j 5.26 long-term support | `5.26.33-1.2.1` |
+| `lts/5.26` | Neo4j 5.26 long-term support | `5.26.35-2.0.0` |
 
 ## Versioning
 
-A release is named `<neo4j-tag>-<dozerdb-version>`: `5.26.33-1.2.1` is DozerDB
-`1.2.1` built on Neo4j `5.26.33`. The name splits at its first hyphen.
+A release is named `<neo4j-tag>-<dozerdb-version>`: `5.26.35-2.0.0` is DozerDB
+`2.0.0` built on Neo4j `5.26.35`. The name splits at its first hyphen.
 
 - The first half is the exact Neo4j tag the release is built on. A Neo4j upgrade
   changes only this half; read Neo4j's own release notes for what it changes.
@@ -46,20 +58,42 @@ A release is named `<neo4j-tag>-<dozerdb-version>`: `5.26.33-1.2.1` is DozerDB
   log formats, the Docker image's environment variables and directories, the
   plugin JAR, the archive layout and DozerDB Browser. MAJOR changes for a
   breaking change to them, MINOR for an addition, PATCH for a fix. The same
-  DozerDB version on two Neo4j tags (`2026.10.2-1.2.1`, `5.26.33-1.2.1`) has the
+  DozerDB version on two Neo4j tags (`2026.11.0-2.0.0`, `5.26.35-2.0.0`) has the
   same DozerDB features.
 
 The one name is the Git tag, the GitHub release, both archives, every DozerDB JAR
 inside them, the plugin JAR and the Docker image. A published release is never
 rebuilt; a correction is a new release. The Docker image is also tagged with its
-Neo4j series (`graphstack/dozerdb:2026.10`, `graphstack/dozerdb:5.26`), which
+Neo4j series (`graphstack/dozerdb:2026.11`, `graphstack/dozerdb:5.26`), which
 follows the latest release of that series, and `graphstack/dozerdb:latest` follows
-the latest calendar release. The server logs `DozerDB 1.2.1 (Neo4j 5.26.33)` when
+the latest calendar release. The server logs `DozerDB 2.0.0 (Neo4j 5.26.35)` when
 it starts.
 
 Releases up to `2026.10.1.0` on `main` and `5.26.32.1` on `lts/5.26` were named
 by the earlier rule, the Neo4j tag plus a DozerDB revision counter; those names,
 tags, files and images stay valid and unchanged.
+
+### Edition values
+
+DozerDB is Neo4j Community plus DozerDB's own code under the GNU General Public
+License, version 3. No value below is a statement about the license.
+
+| Where a client reads the edition | Value |
+| --- | --- |
+| `neo4j_edition` in the HTTP discovery document (`GET /`) | `DozerDB` |
+| `edition` of the `Neo4j Kernel` row of `CALL dbms.components()` | `enterprise` |
+
+The second value is Neo4j's internal edition flag, which DozerDB sets for the
+features it adds. It stays because open source clients compare it with the word
+`enterprise` before they use features DozerDB supports: with any other value,
+neo4j-migrations refuses to create key, property existence and property type
+constraints, the Neo4j extension for Liquibase skips node key constraints, and
+the Neo4j Kafka connector creates a property uniqueness constraint instead of a
+node key.
+
+To see what is installed, for example for a license audit, read the line
+`DozerDB 2.0.0 (Neo4j 5.26.35)` the server logs when it starts, and
+`packaging_info` in the installation directory, which says `Edition: Community`.
 
 ## Get DozerDB
 
@@ -78,11 +112,17 @@ ships three files, each with a `.sha256` checksum:
 docker run --name dozerdb -p 7474:7474 -p 7687:7687 \
   -e NEO4J_AUTH=neo4j/your-password \
   -v "$HOME/dozerdb/data:/data" -v "$HOME/dozerdb/logs:/logs" \
-  graphstack/dozerdb:5.26.33-1.2.1
+  graphstack/dozerdb:5.26.35-2.0.0
 ```
 
 The image accepts the same environment variables as the official Neo4j image.
 Open <http://localhost:7474> and log in with the credentials from `NEO4J_AUTH`.
+Unlike Neo4j's image, nothing in it is world-writable: an arbitrary `--user`
+runs in the root group or with folders it owns, and secret inputs are removed
+from the environment the server inherits; with `--user`, pass them as `_FILE`
+secrets ([file permissions, users and secrets](docs/docker-security.md)).
+Back up and restore with the offline dump and load of every database
+([backup and restore](docs/backup-and-restore.md)).
 
 Ports and directories of the container:
 
@@ -122,7 +162,7 @@ docker run --name dozerdb -p 7474:7474 -p 7687:7687 -p 2004:2004 \
   -e NEO4J_AUTH=neo4j/your-password \
   -e NEO4J_server_metrics_prometheus_enabled=true \
   -e NEO4J_server_metrics_prometheus_endpoint=0.0.0.0:2004 \
-  graphstack/dozerdb:5.26.33-1.2.1
+  graphstack/dozerdb:5.26.35-2.0.0
 curl http://localhost:2004/metrics
 ```
 
@@ -139,14 +179,25 @@ Community distribution with DozerDB and its Browser already installed; it needs
 a Java 17 or 21 runtime (`JAVA_HOME`). The Windows archive works the same way with
 `bin\neo4j.bat`.
 
+The archives ship no Java runtime, so its security updates are yours to
+install. Use Java 21.0.13.1 or newer on Java 21 (Eclipse Temurin
+`jdk-21.0.13.1+2`), or Java 17.0.21.1 or newer on Java 17 (Eclipse Temurin
+`jdk-17.0.21.1+2`): the first releases with the fix for CVE-2026-114938. See
+[Java runtime security updates](docs/SECURITY.md#java-runtime-security-updates)
+for the affected versions and a temporary JVM option.
+
 ### Plugin JAR in an existing Neo4j
 
-1. Install Neo4j Community `5.26.33` (the exact tag of the release).
+1. Install Neo4j Community `5.26.35` (the exact tag of the release).
 2. Copy `dozerdb-plugin-<version>.jar` into Neo4j's `lib/` directory.
 3. To serve DozerDB Browser, create an empty directory (for example `dozer-web`)
    and set `internal.dbms.web_dir_path=dozer-web` in `neo4j.conf`; Browser
    bundles found in `web/` would otherwise take precedence.
 4. Restart Neo4j. The Browser's About panel shows "Enhanced by DozerDB".
+
+The Java that runs that Neo4j needs the same minimum as the standalone
+server: 21.0.13.1 or newer for Java 21, 17.0.21.1 or newer for Java 17
+([Java runtime security updates](docs/SECURITY.md#java-runtime-security-updates)).
 
 ## Monitoring
 
@@ -157,6 +208,28 @@ default at the `VERBOSE` detail level. [docs/monitoring](docs/monitoring/README.
 says which of Neo4j's monitoring pages apply, lists the settings, and has the
 compatibility matrices of every documented metric and of every query log setting
 and field, with the differences from Neo4j.
+
+## Security
+
+With authentication enabled, DozerDB enforces roles and privileges for native
+users and for identities from an OIDC provider, and writes security events to
+the security log. Each page states its differences from Neo4j:
+
+- [Native users, roles and privileges](docs/security-administration.md): the
+  administration commands and what each privilege allows.
+- [Upgrading an existing installation to enforced roles](docs/security-migration.md):
+  the explicit role decision an existing installation needs before it starts.
+- [Security log](docs/security-audit.md): what is logged for policy
+  changes, authentication and privileged actions, and where.
+- [OIDC access-token authentication](docs/oidc-authentication.md): providers,
+  role mapping, Browser single sign-on and the token lifecycle.
+- [Client routes, imports and plugins](docs/routes-imports-and-plugins.md):
+  how Bolt, the HTTP API, `LOAD CSV` and installed plugins reach the same
+  role policy.
+- [Verified TLS and the hardened connector profile](docs/secure-connectors.md):
+  `dbms.security.hardened` and what it refuses.
+- [Backing up and restoring a secured installation](docs/backup-and-restore.md).
+- [Docker image file permissions, users and secrets](docs/docker-security.md).
 
 ## Procedures
 

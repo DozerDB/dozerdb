@@ -17,16 +17,14 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import React, { Dispatch } from 'react'
+import React from 'react'
 import { connect } from 'react-redux'
 import { withBus } from 'react-suber'
-import { Action } from 'redux'
 import { GlobalState } from 'shared/globalState'
 import {
   Connection,
   getActiveConnectionData
 } from 'shared/modules/connections/connectionsDuck'
-import { trackNavigateToPreview } from 'shared/modules/preview/previewDuck'
 
 const navigateToPreview = (db?: string | null, dbms?: string | null): void => {
   const url = new URL('https://browser.neo4j.io/')
@@ -44,14 +42,9 @@ const navigateToPreview = (db?: string | null, dbms?: string | null): void => {
 
 type PreviewFrameProps = {
   connectionData: Connection | null
-  executeTrackNavigateToPreview: () => void
 }
-const PreviewFrame = ({
-  connectionData,
-  executeTrackNavigateToPreview
-}: PreviewFrameProps) => {
-  function trackAndNavigateToPreview() {
-    executeTrackNavigateToPreview()
+const PreviewFrame = ({ connectionData }: PreviewFrameProps) => {
+  function openPreview() {
     navigateToPreview(connectionData?.db, connectionData?.host)
   }
 
@@ -64,10 +57,7 @@ const PreviewFrame = ({
           <p>
             Switch to the hosted Browser to access all of the latest features.
           </p>
-          <button
-            onClick={trackAndNavigateToPreview}
-            className="btn btn-advertise"
-          >
+          <button onClick={openPreview} className="btn btn-advertise">
             {"Let's go"}
           </button>
         </div>
@@ -118,16 +108,8 @@ const PreviewFrame = ({
   )
 }
 
-const mapDispatchToProps = (dispatch: Dispatch<Action>) => {
-  return {
-    executeTrackNavigateToPreview: () => dispatch(trackNavigateToPreview())
-  }
-}
-
 const mapStateToProps = (state: GlobalState) => ({
   connectionData: getActiveConnectionData(state)
 })
 
-export default withBus(
-  connect(mapStateToProps, mapDispatchToProps)(PreviewFrame)
-)
+export default withBus(connect(mapStateToProps)(PreviewFrame))

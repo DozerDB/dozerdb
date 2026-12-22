@@ -17,7 +17,13 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
 import { extractStatements } from '@neo4j-cypher/extract-statements'
+
+import { quoteCypherIdentifier } from './utils'
 
 export function cleanCommand(cmd: string): string {
   const noComments = stripCommandComments(cmd)
@@ -121,15 +127,17 @@ export const transformHelpTopicToCommand = (inputStr: string): string => {
   return camelToSnake(inputStr, '-').replace('-', ' ')
 }
 
-const quotedRegex = /^"(.*)"|'(.*)'/
+const quotedRegex = /^"(.*)"|^'(.*)'/
 const arrowFunctionRegex = /^.*=>\s*([^$]*)$/
 
+// DozerDB: a name in double or single quotes is written with the backslash rule of quoteCypherIdentifier, as every
+// name Browser builds.
 export const mapParamToCypherStatement = (key: any, param: any): string => {
   const quotedKey = key.match(quotedRegex)
   const cleanKey = quotedKey
-    ? `\`${quotedKey[1]}\``
+    ? quoteCypherIdentifier(quotedKey[1] ?? quotedKey[2])
     : typeof key !== 'string'
-    ? `\`${key}\``
+    ? quoteCypherIdentifier(key)
     : key
   const returnAs = (value: any) => `RETURN ${value} as ${cleanKey}`
 

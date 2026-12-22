@@ -11,7 +11,7 @@ in ThirdPartyLicenses.txt of the DozerDB distribution, inherited from Neo4j
 Community, and in browser/LICENSES.txt inside the DozerDB plugin JAR.
 
 
-Dropwizard Metrics 4.2.28 (metrics-core, metrics-jmx, metrics-graphite)
+Dropwizard Metrics 4.2.40 (metrics-core, metrics-jmx, metrics-graphite)
 -----------------------------------------------------------------------
 
 https://metrics.dropwizard.io
@@ -51,3 +51,19 @@ Licensed under the Apache License, Version 2.0.
 
 Shipped as separate JARs in the lib/ directory of the DozerDB distribution
 only; the DozerDB plugin JAR does not contain them.
+
+
+Nimbus JOSE + JWT 10.10
+------------------------
+
+https://connect2id.com/products/nimbus-jose-jwt
+
+Copyright Connect2id Ltd. and contributors.
+Licensed under the Apache License, Version 2.0.
+
+Includes Gson 2.14.0 (Copyright Google Inc.) and JCIP annotations 1.0-1
+(com.github.stephenc.jcip), both under the Apache License, Version 2.0.
+Optional Bouncy Castle and Tink providers are not included.
+
+Shipped inside dozerdb-core-<version>.jar, relocated under
+org.dozerdb.security.shaded.nimbusds, in the plugin and both archives.

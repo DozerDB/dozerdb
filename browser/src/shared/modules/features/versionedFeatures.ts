@@ -17,11 +17,16 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
 import semver from 'semver'
 
 import { getUseDb } from '../connections/connectionsDuck'
 import { getActiveDbName, getRawVersion } from '../dbMeta/dbMetaDuck'
 import { guessSemverVersion } from './featureDuck.utils'
+import { quoteCypherString } from 'services/utils'
 import { GlobalState } from 'project-root/src/shared/globalState'
 
 const NEO4J_4_0 = '4.0.0-alpha01'
@@ -35,12 +40,16 @@ export const FIRST_NO_MULTI_DB_SUPPORT = '3.4.0'
 export const FIRST_GQL_NOTIFICATIONS_SUPPORT = '5.23.0'
 export const FIRST_GQL_ERRORS_SUPPORT = '5.26.0'
 
-export const getShowCurrentUserProcedure = (serverVersion: string) => {
+export const getShowCurrentUserQuery = (serverVersion: string | null) => {
   const serverVersionGuessed = guessSemverVersion(serverVersion)
 
   const pre4 = 'CALL dbms.security.showCurrentUser()'
   if (!semver.valid(serverVersionGuessed)) {
     return pre4
+  }
+  if (serverVersionGuessed && semver.gte(serverVersionGuessed, NEO4J_5_0)) {
+    // dbms.showCurrentUser() always returns null roles on Community-based servers.
+    return 'SHOW CURRENT USER YIELD user AS username, roles'
   }
   if (serverVersionGuessed && semver.gte(serverVersionGuessed, NEO4J_4_0)) {
     return 'CALL dbms.showCurrentUser()'
@@ -56,11 +65,11 @@ export const getDbClusterRole = (state: GlobalState) => {
   }
   if (serverVersion && semver.gte(serverVersion, NEO4J_5_0)) {
     const db = getUseDb(state)
-    return `SHOW DATABASES YIELD role, name WHERE name = "${db}"`
+    return `SHOW DATABASES YIELD role, name WHERE name = ${quoteCypherString(db)}`
   }
   if (serverVersion && semver.gte(serverVersion, NEO4J_4_0)) {
     const db = getUseDb(state)
-    return `CALL dbms.cluster.role("${db}") YIELD role`
+    return `CALL dbms.cluster.role(${quoteCypherString(db)}) YIELD role`
   }
   return pre4
 }

@@ -18,15 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { ApolloClient, ApolloProvider, InMemoryCache } from '@apollo/client'
-import { CaptureConsole } from '@sentry/integrations'
-import * as Sentry from '@sentry/react'
-import { Integrations } from '@sentry/tracing'
 import { createUploadLink } from 'apollo-upload-client'
-import {
-  removeSearchParamsInBrowserHistory,
-  restoreSearchAndHashParams,
-  wasRedirectedBackFromSSOServer
-} from 'neo4j-client-sso'
 import React from 'react'
 import { DndProvider } from 'react-dnd'
 import { HTML5Backend } from 'react-dnd-html5-backend'
@@ -47,16 +39,19 @@ import {
 } from 'suber'
 
 import App from './modules/App/App'
-import { version } from 'project-root/package.json'
-import { applyKeys, createReduxMiddleware, getAll } from 'services/localstorage'
-import { detectRuntimeEnv, isRunningE2ETest } from 'services/utils'
+import {
+  applyKeys,
+  createReduxMiddleware,
+  getAll,
+  removeRetiredKeys
+} from 'services/localstorage'
+import { detectRuntimeEnv } from 'services/utils'
 import { GlobalState } from 'shared/globalState'
 import { APP_START } from 'shared/modules/app/appDuck'
 import { NEO4J_CLOUD_DOMAINS } from 'shared/modules/settings/settingsDuck'
-import { getUuid, updateUdcData } from 'shared/modules/udc/udcDuck'
+import { captureSsoCallback } from 'shared/services/sso/pkceFlow'
 import epics from 'shared/rootEpic'
 import reducers from 'shared/rootReducer'
-import { getTelemetrySettings } from 'shared/utils/selectors'
 import { URL } from 'whatwg-url'
 
 // Configure localstorage sync
@@ -68,10 +63,11 @@ applyKeys(
   'folders',
   'grass',
   'syncConsent',
-  'udc',
   'experimentalFeatures',
   'guides'
 )
+
+removeRetiredKeys()
 
 // Create suber bus
 const bus = createBus()
@@ -141,75 +137,15 @@ bus.applyMiddleware(
   }
 )
 
-function scrubQueryParamsAndUrl(event: Sentry.Event): Sentry.Event {
-  if (event.request?.query_string) {
-    event.request.query_string = ''
-  }
-  if (event.server_name) {
-    event.server_name = '/'
-  }
-  return event
-}
-
-export function setupSentry(): void {
-  if (process.env.NODE_ENV === 'production') {
-    Sentry.init({
-      dsn: 'https://1ea9f7ebd51441cc95906afb2d31d841@o110884.ingest.sentry.io/1232865',
-      release: `neo4j-browser@${version}`,
-      integrations: [
-        new Integrations.BrowserTracing(),
-        new CaptureConsole({ levels: ['error'] })
-      ],
-      tracesSampler: context => {
-        const isPerformanceTransaction =
-          context.transactionContext.name.startsWith('performance')
-        if (isPerformanceTransaction) {
-          // 1% of performance reports is enough to build stats, raise if needed
-          return 0.01
-        } else {
-          return 0.2
-        }
-      },
-      beforeSend: event => {
-        const { allowCrashReporting } = getTelemetrySettings(store.getState())
-
-        if (allowCrashReporting && !isRunningE2ETest()) {
-          return scrubQueryParamsAndUrl(event)
-        } else {
-          return null
-        }
-      },
-      environment: 'unset'
-    })
-    Sentry.setUser({ id: getUuid(store.getState()) })
-
-    fetch('./manifest.json')
-      .then(res => res.json())
-      .then(json => {
-        const isCanary = Boolean(
-          json && json.name.toLowerCase().includes('canary')
-        )
-        Sentry.configureScope(scope =>
-          scope.addEventProcessor(event => ({
-            ...event,
-            environment: isCanary ? 'canary' : 'production'
-          }))
-        )
-      })
-      .catch(() => undefined)
-  }
-}
-
 // Introduce environment to be able to fork functionality
 const env = detectRuntimeEnv(window, NEO4J_CLOUD_DOMAINS)
 
-// SSO requires a redirect that removes our search parameters
-// To work around this they are stored in sessionStorage before
-// we redirect to the server, and then restore them when we get
-// redirected back
-if (wasRedirectedBackFromSSOServer()) {
-  restoreSearchAndHashParams()
-}
+// A single sign-on callback's parameters are kept in memory and removed from
+// the address bar before anything else reads the URL. The entry point already
+// did so before any other module ran (./ssoCallback); this second call finds
+// nothing left to capture and is kept as defence in depth, should the entry's
+// import order ever change.
+captureSsoCallback()
 
 // URL we're on
 const url = window.location.href
@@ -234,12 +170,6 @@ store.dispatch({
   relateProjectId,
   neo4jDesktopGraphAppId
 })
-
-const auraNtId = searchParams.get('ntid') ?? undefined
-if (auraNtId) {
-  removeSearchParamsInBrowserHistory(['ntid'])
-}
-store.dispatch(updateUdcData({ auraNtId }))
 
 // typePolicies allow apollo cache to use these fields as 'id'
 // for automated cache updates when updating a single existing entity

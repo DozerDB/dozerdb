@@ -4,7 +4,7 @@
 inventory and the settings declaration. Change those sources and run the script; do not edit the blocks. -->
 
 <!-- BEGIN GENERATED: version -->
-This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.33` (`5.26.33-<dozerdb-version>`).
+This page tracks the Neo4j Operations Manual **5** (*Monitoring* page) for the DozerDB **5.26** release line: DozerDB releases built on Neo4j `5.26.35` (`5.26.35-<dozerdb-version>`).
 <!-- END GENERATED: version -->
 
 This page collects every place where DozerDB's metrics differ from what the Neo4j

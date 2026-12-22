@@ -18,7 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { isAura, isEnterpriseEdition } from '../support/utils'
+import { isAura, supportsCompositeAndAliases } from '../support/utils'
 
 describe('composite database', () => {
   before(function () {
@@ -30,7 +30,7 @@ describe('composite database', () => {
   if (
     Cypress.config('serverVersion') >= 5.0 &&
     !isAura() &&
-    isEnterpriseEdition()
+    supportsCompositeAndAliases()
   ) {
     it('can query composite db and show results', () => {
       cy.executeCommand(':clear')
