@@ -222,6 +222,10 @@ class CsvExporterIT {
     /**
      * Database metrics reach the files with their type's header: a counter reading Neo4j's own count writes
      * {@code t,count}, a histogram the percentile columns. The server runs alone, so the default prefix is free.
+     *
+     * <p>The writer reports on its own schedule, every millisecond here, so its first rows may be written before the
+     * transaction's commit is counted and then show the count before it. The counter only rises: the test waits for a
+     * row that shows the transaction, and every row is at least the one before it.
      */
     @Test
     void databaseCountersAndHistogramsGetTheirTypeHeaders(@TempDir Path dir) {
@@ -236,13 +240,17 @@ class CsvExporterIT {
             Path heapSizes = dir.resolve("neo4j.database.neo4j.transaction.tx_size_heap.csv");
 
             Await.until(
-                    "the committed counter and the heap size histogram have a header and a row",
-                    () -> lines(committed).size() >= 2 && lines(heapSizes).size() >= 2);
+                    "a row of the committed counter shows the transaction and the heap size histogram has a row",
+                    () -> counts(committed).stream().anyMatch(count -> count >= 1)
+                            && lines(heapSizes).size() >= 2);
 
             assertThat(lines(committed).get(0)).isEqualTo("t,count");
-            assertThat(Long.parseLong(lines(committed).get(1).split(",")[1]))
-                    .as("committed transactions")
-                    .isGreaterThanOrEqualTo(1);
+            List<Long> committedCounts = counts(committed);
+            assertThat(committedCounts)
+                    .as("committed transactions, row by row")
+                    .isSorted()
+                    .last()
+                    .satisfies(count -> assertThat(count).isGreaterThanOrEqualTo(1));
             assertThat(lines(heapSizes).get(0)).isEqualTo("t,count,max,mean,min,stddev,p50,p75,p95,p98,p99,p999");
             assertThat(lines(heapSizes).get(1).split(",")).hasSize(12);
         }
@@ -363,10 +371,23 @@ class CsvExporterIT {
         }
     }
 
-    /** The rows of a file, without the header and without the last line, which a report may be writing. */
+    /**
+     * The count column of a counter's complete rows, row by row; the file only grows, so a later read holds an earlier
+     * one.
+     */
+    private static List<Long> counts(Path file) {
+        return completeRows(file).stream()
+                .map(row -> Long.parseLong(row.split(",")[1]))
+                .toList();
+    }
+
+    /**
+     * The rows of a file, without the header and without the last line, which a report may be writing; none while the
+     * file has no row after its header.
+     */
     private static List<String> completeRows(Path file) {
         List<String> lines = lines(file);
-        return lines.subList(1, Math.max(1, lines.size() - 1));
+        return lines.size() < 2 ? List.of() : lines.subList(1, lines.size() - 1);
     }
 
     static List<String> lines(Path file) {

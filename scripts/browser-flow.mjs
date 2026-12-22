@@ -2,14 +2,18 @@
 // Drive the maintainer's database and constraint flow through the real Browser UI.
 //
 // Usage: node scripts/browser-flow.mjs <http-origin> <password> [--database browserflow]
-//        [--headed] [--channel chrome] [--timeout 30000] [--prometheus http://127.0.0.1:9090]
+//        [--headed] [--channel chrome] [--timeout ms] [--prometheus http://127.0.0.1:9090]
+//        [--log-dir .build/logs/browser-flow]
 //
 // Opens <http-origin>/browser/ in Playwright's Chromium, logs in over Bolt through the
-// connect form, checks the "Enhanced by DozerDB" badge, then types every command into the
+// connect form, checks the "Enhanced by DozerDB" badge and the roles the sidebar shows for the
+// administrator and for a reader it creates and drops, then types every command into the
 // Browser editor and reads the result frames: CREATE DATABASE, SHOW DATABASES, four
 // constraint kinds with one accepted write and one rejected write each, STOP and START
 // with data retained, and DROP DATABASE. Screenshots and a transcript go to
-// .build/logs/browser-flow/. Exit status 0 means PASS. Typical use: hold a server with
+// .build/logs/browser-flow/, or to the directory --log-dir names, which is emptied first: runs at the same time
+// each need a directory of their own, and the release gate gives every run one in its log directory. Exit status 0
+// means PASS. Typical use: hold a server with
 // `python3 scripts/smoke.py distribution --hold`, then pass its origin and password here.
 //
 // With --prometheus, the URL of a Prometheus that scrapes the server, the flow also asserts what a monitoring
@@ -22,7 +26,12 @@
 // use and check that the frame shows a number in every Store Size, Page Cache and Transactions cell; the option
 // stands for a server that emits metrics, which a line without them leaves off; without it the flow prints a SKIP
 // line for the lifecycle assertions and one for :sysinfo.
-import { mkdirSync, rmSync, writeFileSync } from 'node:fs';
+//
+// --timeout is how long the flow waits for what the page should show (every Playwright wait included); its default
+// is the shared wait limit (scripts/wait_limit.mjs, DOZERDB_WAIT_LIMIT_SECONDS, 120 s), and the lifecycle bound is
+// never shorter than that limit.
+import { waitLimitSeconds } from './wait_limit.mjs';
+import { mkdirSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { chromium } from 'playwright';
@@ -31,7 +40,6 @@ import {
 } from './metrics-lifecycle.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const LOG_DIR = resolve(ROOT, '.build/logs/browser-flow');
 const LIFECYCLE = resolve(ROOT, 'scripts/fixtures/database-metrics-lifecycle.json');
 // The points of the flow at which the lifecycle fixture's assertions are checked, in the order it reaches them.
 const LIFECYCLE_STEPS = ['created', 'constrained', 'written', 'dropped'];
@@ -43,9 +51,15 @@ const SYSINFO_TABLES = ['Store Size', 'Page Cache', 'Transactions'];
 const SYSINFO_NUMBER = /^-?\d+(\.\d+)?(e[+-]?\d+)?( (B|KiB|MiB|GiB|TiB)|%)?$/;
 // How often a frame is read again while the flow waits for what it should show.
 const POLL_MS = 250;
+// The native user whose sidebar roles the flow compares with the administrator's.
+const READER = { name: 'browserflowreader', password: 'BrowserFlowReader123' };
 
-function parseArgs(argv) {
-  const options = { database: 'browserflow', headed: false, channel: undefined, timeout: 30000, prometheus: undefined };
+export function parseArgs(argv) {
+  const options = {
+    database: 'browserflow', headed: false, channel: undefined, timeout: waitLimitSeconds() * 1000,
+    prometheus: undefined,
+    logDir: resolve(ROOT, '.build/logs/browser-flow')
+  };
   const positional = [];
   for (let i = 0; i < argv.length; i++) {
     const arg = argv[i];
@@ -54,14 +68,21 @@ function parseArgs(argv) {
     else if (arg === '--channel') options.channel = argv[++i];
     else if (arg === '--timeout') options.timeout = Number(argv[++i]);
     else if (arg === '--prometheus') options.prometheus = (argv[++i] ?? '').replace(/\/+$/, '');
+    else if (arg === '--log-dir') options.logDir = resolve(argv[++i]);
     else positional.push(arg);
   }
   if (positional.length !== 2 || options.prometheus === '') {
-    console.error('Usage: node scripts/browser-flow.mjs <http-origin> <password> [--database name] [--headed] [--channel chrome] [--timeout ms] [--prometheus url]');
+    console.error('Usage: node scripts/browser-flow.mjs <http-origin> <password> [--database name] [--headed] [--channel chrome] [--timeout ms] [--prometheus url] [--log-dir directory]');
     process.exit(2);
   }
   const [origin, password] = positional;
   return { ...options, origin: origin.replace(/\/+$/, ''), password };
+}
+
+/** Empties the flow's directory, or creates it: only that one, so that runs at the same time keep theirs. */
+export function freshLogDir(directory) {
+  rmSync(directory, { recursive: true, force: true });
+  mkdirSync(directory, { recursive: true });
 }
 
 /** A SHOW DATABASES frame that lists system but no longer the database. */
@@ -80,7 +101,7 @@ class Flow {
   /** Screenshots the page, or only element when given, as the next numbered file of the transcript directory. */
   async snapshot(slug, element) {
     this.step += 1;
-    const file = resolve(LOG_DIR, `${String(this.step).padStart(2, '0')}-${slug.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`);
+    const file = resolve(this.options.logDir, `${String(this.step).padStart(2, '0')}-${slug.replace(/[^a-z0-9]+/gi, '-').toLowerCase()}.png`);
     await (element ? element.screenshot({ path: file }) : this.page.screenshot({ path: file, fullPage: false }));
   }
 
@@ -93,19 +114,57 @@ class Flow {
     if (results.some((result) => !result.passed)) this.failedMetricSteps.push(step);
   }
 
-  async connect() {
+  async connect(username = 'neo4j', password = this.options.password) {
     const { page, options } = this;
     await page.goto(`${options.origin}/browser/`, { waitUntil: 'domcontentloaded' });
     await page.getByTestId('username').waitFor({ timeout: options.timeout });
     const boltAddress = await page.getByTestId('boltaddress').inputValue();
-    await page.getByTestId('username').fill('neo4j');
-    await page.getByTestId('password').fill(options.password);
+    await page.getByTestId('username').fill(username);
+    await page.getByTestId('password').fill(password);
     await page.getByTestId('connect').click();
     await page.getByText('You are connected as user').waitFor({ timeout: options.timeout });
     await page.getByText('Enhanced by DozerDB').waitFor({ timeout: options.timeout });
     this.connected = true;
-    this.log(`ok       connected over bolt to ${boltAddress}; badge "Enhanced by DozerDB" shown`);
-    await this.snapshot('connected');
+    this.log(`ok       connected over bolt to ${boltAddress} as ${username}; badge "Enhanced by DozerDB" shown`);
+    await this.snapshot(`connected as ${username}`);
+  }
+
+  /** Opens the database drawer and waits until it shows exactly these roles for the connected user. */
+  async expectSidebarRoles(username, roles) {
+    const { page, options } = this;
+    await page.getByTestId('navigationDBMS').click();
+    const read = () => page.evaluate(() => {
+      const text = (id) => document.querySelector(`[data-testid="${id}"]`)?.innerText.trim() ?? '';
+      return { username: text('user-details-username'), roles: text('user-details-roles') };
+    });
+    const wanted = [...roles].sort().join(', ');
+    const matches = (shown) => shown.username === username && shown.roles.split(', ').sort().join(', ') === wanted;
+    const { value, met } = await this.poll(read, matches, options.timeout);
+    await this.snapshot(`${met ? '' : 'failed-'}sidebar roles of ${username}`);
+    if (!met) throw new Error(`sidebar roles of ${username}: expected ${wanted}, got ${JSON.stringify(value)}`);
+    this.log(`ok       sidebar shows ${username} with roles ${value.roles}`);
+    await page.getByTestId('navigationDBMS').click();
+  }
+
+  /** Creates a reader, connects as it in a Browser session of its own, checks its sidebar roles and drops it. */
+  async checkReaderRoles() {
+    const { name, password } = READER;
+    const drop = `DROP USER ${name} IF EXISTS`;
+    await this.expect(drop, /system update|no changes, no records/, 'drop stale reader');
+    await this.expect(`CREATE USER ${name} SET PASSWORD '${password}' CHANGE NOT REQUIRED`, /system update/, 'create reader');
+    await this.expect(`GRANT ROLE reader TO ${name}`, /1 system update/, 'grant reader role');
+    const context = await this.page.context().browser().newContext({ viewport: this.page.viewportSize() });
+    const admin = this.page;
+    try {
+      this.page = await context.newPage();
+      this.page.setDefaultTimeout(this.options.timeout);
+      await this.connect(name, password);
+      await this.expectSidebarRoles(name, ['PUBLIC', 'reader']);
+    } finally {
+      this.page = admin;
+      await context.close();
+    }
+    await this.expect(drop, /system update/, 'drop reader');
   }
 
   /** Types a command into the main editor, runs it, and returns the frame it produced. */
@@ -255,7 +314,9 @@ class Flow {
     const rejected = (message) => new RegExp(`ConstraintValidationFailed[\\s\\S]*${message}`);
 
     await this.connect();
+    await this.expectSidebarRoles('neo4j', ['PUBLIC', 'admin']);
     await this.expect(':use system', /using the database\s+system/, 'use system');
+    await this.checkReaderRoles();
     // A previous failed run may have left the flow database behind.
     await this.expect(`DROP DATABASE ${db} IF EXISTS`, /system update|no changes, no records/, `drop stale ${db}`);
     await this.expect(`CREATE DATABASE ${db}`, /1 system update/, `create database ${db}`);
@@ -294,8 +355,8 @@ class Flow {
     await this.checkMetrics('dropped');
   }
 
-  /** After a failed run, drops the flow database and waits until SHOW DATABASES no longer lists it, each within
-   * the flow's bounds, so a held server is left without it before the browser closes. */
+  /** After a failed run, drops the flow database, waits until SHOW DATABASES no longer lists it, then drops the
+   * reader, each within the flow's bounds, so a held server is left without them before the browser closes. */
   async cleanup() {
     if (!this.connected) return;
     const db = this.options.database;
@@ -305,8 +366,10 @@ class Flow {
       await this.expectEventually('SHOW DATABASES YIELD name RETURN name', gone(db),
         `cleanup ${db} gone`);
       this.log(`cleanup  dropped ${db} if it still existed`);
+      await this.expect(`DROP USER ${READER.name} IF EXISTS`, /system update|no changes, no records/, 'cleanup drop reader');
+      this.log(`cleanup  dropped ${READER.name} if it still existed`);
     } catch (error) {
-      this.log(`cleanup  could not drop ${db}: ${error.message}`);
+      this.log(`cleanup  incomplete: ${error.message}`);
     }
   }
 }
@@ -332,20 +395,19 @@ async function metricsChecker(url, database, log) {
   const { query, interval } = prometheusApi;
   log(`metrics  ${fixture.assertions.length} lifecycle assertions from ${relative(ROOT, LIFECYCLE)}, Prometheus ` +
     `${url} scraping every ${formatLikePythonG(interval)} s, ` +
-    `bound ${formatLikePythonG(fixture.timeoutScrapeIntervals * interval)} s`);
-  return { checker: new Lifecycle(fixture, database, query, interval) };
+    `bound ${formatLikePythonG(Math.max(fixture.timeoutScrapeIntervals * interval, waitLimitSeconds()))} s`);
+  return { checker: new Lifecycle(fixture, database, query, interval, { minimum: waitLimitSeconds() }) };
 }
 
 async function main() {
   const options = parseArgs(process.argv.slice(2));
-  rmSync(LOG_DIR, { recursive: true, force: true });
-  mkdirSync(LOG_DIR, { recursive: true });
+  freshLogDir(options.logDir);
   const transcript = [];
   const log = (line) => {
     transcript.push(line);
     console.log(line);
   };
-  const saveTranscript = () => writeFileSync(resolve(LOG_DIR, 'transcript.txt'), transcript.join('\n') + '\n');
+  const saveTranscript = () => writeFileSync(resolve(options.logDir, 'transcript.txt'), transcript.join('\n') + '\n');
   let metrics = null;
   if (options.prometheus) {
     const { checker, failure } = await metricsChecker(options.prometheus, options.database, log);
@@ -362,6 +424,7 @@ async function main() {
   }
   const browser = await chromium.launch({ headless: !options.headed, channel: options.channel });
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  page.setDefaultTimeout(options.timeout);
   const flow = new Flow(page, options, log, metrics);
   let completed = false;
   try {
@@ -382,7 +445,10 @@ async function main() {
   process.exit(passed ? 0 : 1);
 }
 
-main().catch((error) => {
-  console.error(error);
-  process.exit(1);
-});
+// Run as a script, not when a test imports parseArgs or freshLogDir.
+if (process.argv[1] && realpathSync(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  main().catch((error) => {
+    console.error(error);
+    process.exit(1);
+  });
+}

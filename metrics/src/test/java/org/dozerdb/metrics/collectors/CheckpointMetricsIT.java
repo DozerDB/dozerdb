@@ -29,7 +29,7 @@ import org.neo4j.harness.Neo4j;
 import org.neo4j.io.ByteUnit;
 
 /**
- * The database checkpointing metrics (Operations Manual 2026.10, "Database checkpointing metrics") as an
+ * The database checkpointing metrics (Operations Manual 2026.11, "Database checkpointing metrics") as an
  * administrator observes them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.check_point.<metric>")}.
  * Community has no checkpoint procedure ({@code db.checkpoint()} is Enterprise), so the server checkpoints on its
  * scheduler after every transaction ({@code db.checkpoint.interval.tx=1}) and the scheduler checks every second
@@ -125,7 +125,7 @@ class CheckpointMetricsIT {
     }
 
     /**
-     * Checkpoint metrics follow the database (Operations Manual 2026.10: "Database metrics are only available during
+     * Checkpoint metrics follow the database (Operations Manual 2026.11: "Database metrics are only available during
      * the lifetime of the database"): a created database brings its own {@code check_point.events}, a dropped one
      * takes it away. DozerDB does not accept the {@code WAIT} clause, so the test polls {@code SHOW DATABASES}.
      */

@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.IndexStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database index metrics (Operations Manual 2026.10, "Database index metrics"): the {@code index.<type>.queried} and
+ * Database index metrics (Operations Manual 2026.11, "Database index metrics"): the {@code index.<type>.queried} and
  * {@code index.<type>.populated} rows of one database, one pair per documented index type (fulltext, lookup, text,
  * range, point, vector). The values are Neo4j's own per-type counters, exposed as counters read at report time; no
  * index event does extra work. One instance per started database, built from that database's dependencies.

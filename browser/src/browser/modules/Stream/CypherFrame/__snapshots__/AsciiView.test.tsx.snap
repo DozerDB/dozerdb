@@ -3,10 +3,10 @@
 exports[`AsciiViews AsciiStatusbar displays statusBarMessage if no rows 1`] = `
 <div>
   <div
-    class="sc-jeraig dxzVkG"
+    class="sc-iNGGcK ijuURP"
   >
     <div
-      class="sc-cbTzjv cbaHsJ"
+      class="sc-htJRVC iJUAPL"
     >
       Completed after 10  ms.
     </div>
@@ -17,17 +17,17 @@ exports[`AsciiViews AsciiStatusbar displays statusBarMessage if no rows 1`] = `
 exports[`AsciiViews AsciiStatusbar displays statusBarMessage if no rows 2`] = `
 <div>
   <div
-    class="sc-jeraig dxzVkG"
+    class="sc-iNGGcK ijuURP"
   >
     <div
-      class="sc-TBWPX gftSmv"
+      class="sc-dvQaRk oMNUp"
     >
       <div
-        class="sc-ZOtfp deksje"
+        class="sc-jIkXHa iRCYUE"
       >
         Max column width:
         <input
-          class="sc-jOxtWs eprMZF"
+          class="sc-ZOtfp gdOzLT"
           max="3"
           min="3"
           type="range"
@@ -42,10 +42,10 @@ exports[`AsciiViews AsciiStatusbar displays statusBarMessage if no rows 2`] = `
 exports[`AsciiViews AsciiView displays bodyMessage if no rows 1`] = `
 <div>
   <div
-    class="sc-hiCibw icznka"
+    class="sc-jJoQJp fimtAk"
   >
     <div
-      class="sc-lcepkR kjtMmT"
+      class="sc-ehCJOs gdYafI"
     >
       (no changes, no records)
     </div>
@@ -56,10 +56,10 @@ exports[`AsciiViews AsciiView displays bodyMessage if no rows 1`] = `
 exports[`AsciiViews AsciiView does not display bodyMessage if rows 1`] = `
 <div>
   <div
-    class="sc-hiCibw icznka"
+    class="sc-jJoQJp fimtAk"
   >
     <pre
-      class="sc-nVkyK eSroYp"
+      class="sc-eJwWfJ jmJiTX"
     >
       ╒═══╕
 │x  │

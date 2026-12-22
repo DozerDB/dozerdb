@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.EntityCounts;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database data count metrics and the deprecated database data metrics (Operations Manual 2026.10, "Database data
+ * Database data count metrics and the deprecated database data metrics (Operations Manual 2026.11, "Database data
  * count metrics" and "Database data metrics"): the {@code neo4j.count.*} and {@code ids_in_use.*} rows of one
  * database, all gauges read at report time from the database's store entity counters. The count rows carry the
  * literal {@code neo4j.count} segment the manual's reference table and default filter spell, which outweigh the

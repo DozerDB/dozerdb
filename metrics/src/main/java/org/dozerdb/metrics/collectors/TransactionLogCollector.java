@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.TransactionLogStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database transaction log metrics (Operations Manual 2026.10, "Database transaction log metrics"): the {@code log.*}
+ * Database transaction log metrics (Operations Manual 2026.11, "Database transaction log metrics"): the {@code log.*}
  * rows of one database. The accumulated values are Neo4j's own counters, kept by the database tracer as the log is
  * appended to, flushed and rotated, exposed as counters read at report time; the values of the last event are gauges
  * over the same object. One instance per started database, built from that database's dependencies.

@@ -1,0 +1,264 @@
+# Copyright (c) DozerDB
+# ALL RIGHTS RESERVED.
+#
+# DozerDb is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+#
+# Every host the shipped files name, reviewed: component, host, why it is no telemetry. scripts/outgoing-traffic-check.py
+# fails on a host that is missing here and on a line that nothing matches any more. Find out what a new host is for
+# before adding it: python3 scripts/outgoing-traffic-check.py --list-new prints the lines to complete.
+#
+# Neo4j's and DozerDB's own components, and code that opens connections
+FastInfoset                 opens-connections                              library code; it connects only where its caller says
+commons-configuration2      opens-connections                              library code; it connects only where its caller says
+commons-io                  opens-connections                              library code; it connects only where its caller says
+commons-logging             opens-connections                              library code; it connects only where its caller says
+commons-text                opens-connections                              library code; it connects only where its caller says
+cypher-shell                neo4j.com                                      a documentation link in a message
+cypher-shell                opens-connections                              connects to the database the user names
+dozerdb-browser             apis.google.com                                the Firebase library of Browser Sync
+dozerdb-browser             auth.neo4j.com                                 Browser Sync, only after the user signs in to it
+dozerdb-browser             browser.neo4j.io                               opened by a click on the hosted Browser card, with the database's address and name
+dozerdb-browser             community.neo4j.com                            a link the user can click
+dozerdb-browser             console.firebase.google.com                    an error text of the Firebase library
+dozerdb-browser             console.neo4j.io                               a link the user can click
+dozerdb-browser             data.neo4j.com                                 example data in the text of a guide, loaded when the user runs the example
+dozerdb-browser             dozerdb.canny.io                               opened by a click on Send Feedback
+dozerdb-browser             dozerdb.org                                    a link the user can click
+dozerdb-browser             fiery-heat-7952.firebaseio.com                 Browser Sync, only after the user signs in to it
+dozerdb-browser             fonts.google.com                               a link the user can click
+dozerdb-browser             graphacademy.neo4j.com                         a link the user can click
+dozerdb-browser             guides.neo4j.com                               the default allowlist of remote guides, which :play loads when the user names one
+dozerdb-browser             identitytoolkit.googleapis.com                 the Firebase library of Browser Sync
+dozerdb-browser             neo4j-sync.auth0.com                           Browser Sync, only after the user signs in to it
+dozerdb-browser             neo4j.com                                      a link the user can click
+dozerdb-browser             neo4j.meetup.com                               a link the user can click
+dozerdb-browser             player.vimeo.com                               a video component of Semantic UI that Browser does not use
+dozerdb-browser             portal.graphgist.org                           a link the user can click
+dozerdb-browser             securetoken.googleapis.com                     the Firebase library of Browser Sync
+dozerdb-browser             staging-identitytoolkit.sandbox.googleapis.com the Firebase library of Browser Sync
+dozerdb-browser             staging-securetoken.sandbox.googleapis.com     the Firebase library of Browser Sync
+dozerdb-browser             staging-www.sandbox.googleapis.com             the Firebase library of Browser Sync
+dozerdb-browser             test-identitytoolkit.sandbox.googleapis.com    the Firebase library of Browser Sync
+dozerdb-browser             test-securetoken.sandbox.googleapis.com        the Firebase library of Browser Sync
+dozerdb-browser             www-googleapis-test.sandbox.google.com         the Firebase library of Browser Sync
+dozerdb-browser             www.google.com                                 the Firebase library of Browser Sync (reCAPTCHA sign-in, not used)
+dozerdb-browser             www.googleapis.com                             the Firebase library of Browser Sync
+dozerdb-browser             www.neo4j.com                                  a link the user can click
+dozerdb-browser             www.youtube.com                                a video component of Semantic UI that Browser does not use
+dozerdb-core                github.com                                     a documentation link in a message
+dozerdb-core                opens-connections                              LOAD CSV reads the URL a query names, and the keys of the identity provider the operator configures
+dozerdb-metrics             neo4j.com                                      a documentation address, never contacted
+dozerdb-metrics             opens-connections                              serves Prometheus and sends to the Graphite server the operator configures
+file:UPGRADE.txt            neo4j.com                                      a documentation link in a message
+file:neo4j                  neo4j.com                                      a documentation link in a message
+file:neo4j-admin            neo4j.com                                      a documentation link in a message
+file:neo4j-plugins.json     dist.dozerdb.org                               where the image downloads a plugin named in NEO4J_PLUGINS
+file:neo4j-plugins.json     host.testcontainers.internal                   test data of the image's own tests
+file:neo4j-plugins.json     neo4j-contrib.github.io                        where the image downloads a plugin named in NEO4J_PLUGINS
+file:neo4j-plugins.json     neo4j-labs.github.io                           where the image downloads a plugin named in NEO4J_PLUGINS
+file:neo4j-plugins.json     neo4j.github.io                                where the image downloads a plugin named in NEO4J_PLUGINS
+file:neo4j.conf             neo4j.com                                      a documentation link in a message
+file:server-logs.xml        neo4j.com                                      a documentation link in a message
+file:user-logs.xml          neo4j.com                                      a documentation link in a message
+guava                       opens-connections                              library code; it connects only where its caller says
+hk2-api                     opens-connections                              library code; it connects only where its caller says
+jackson-core                opens-connections                              library code; it connects only where its caller says
+jackson-databind            opens-connections                              library code; it connects only where its caller says
+jakarta.activation-api      opens-connections                              library code; it connects only where its caller says
+jakarta.xml.bind-api        opens-connections                              library code; it connects only where its caller says
+jansi                       opens-connections                              library code; it connects only where its caller says
+javassist                   opens-connections                              library code; it connects only where its caller says
+jaxb-api                    opens-connections                              library code; it connects only where its caller says
+jersey-client               opens-connections                              library code; it connects only where its caller says
+jersey-common               opens-connections                              library code; it connects only where its caller says
+jersey-server               opens-connections                              library code; it connects only where its caller says
+jetty-ee-webapp             opens-connections                              library code; it connects only where its caller says
+jetty-io                    opens-connections                              library code; it connects only where its caller says
+jetty-server                opens-connections                              library code; it connects only where its caller says
+jetty-util                  opens-connections                              library code; it connects only where its caller says
+jetty-xml                   opens-connections                              library code; it connects only where its caller says
+jline-native                opens-connections                              library code; it connects only where its caller says
+jline-reader                opens-connections                              library code; it connects only where its caller says
+jna                         opens-connections                              library code; it connects only where its caller says
+jna-jpms                    opens-connections                              library code; it connects only where its caller says
+log4j-api                   opens-connections                              library code; it connects only where its caller says
+log4j-core                  opens-connections                              library code; it connects only where its caller says
+log4j-layout-template-json  opens-connections                              library code; it connects only where its caller says
+lucene-core                 opens-connections                              library code; it connects only where its caller says
+lucene9-shaded              opens-connections                              library code; it connects only where its caller says
+neo4j                       neo4j.com                                      a documentation link in a message
+neo4j-bolt                  opens-connections                              Bolt's own listeners, and the announcement on the local network
+neo4j-bolt-connection-netty opens-connections                              the driver, which connects to the database its caller names
+neo4j-cypher-dsl            neo4j.com                                      a documentation link in a message
+neo4j-fleet-management      classes-5602985aa76a7efa                       Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-fleet-management      console.neo4j.io                               Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-fleet-management      fleet-management-api.neo4j.io                  Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-fleet-management      neo4j.com                                      Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-fleet-management      opens-connections                              Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-fleet-management      storage                                        Neo4j's fleet management; dbms.fleet_manager.enabled is off in DozerDB
+neo4j-genai-plugin          api.openai.com                                 an AI provider, for a query that calls it with the user's own key; the plugin is not installed by default
+neo4j-genai-plugin          api.typesafe.ai                                an AI provider, for a query that calls it with the user's own key; the plugin is not installed by default
+neo4j-genai-plugin          bedrock-runtime                                an AI provider, for a query that calls it with the user's own key; the plugin is not installed by default
+neo4j-genai-plugin          opens-connections                              an AI provider, for a query that calls it with the user's own key; the plugin is not installed by default
+neo4j-import-tool           neo4j.com                                      a documentation link in a message
+neo4j-java-driver           opens-connections                              the driver, which connects to the database its caller names
+neo4j-kernel                opens-connections                              LOAD CSV reads the URL a query names
+neo4j-kernel-api            neo4j.com                                      a documentation link in a message
+neo4j-logging               neo4j.com                                      a documentation link in a message
+neo4j-push-to-cloud         apache.org                                     neo4j-admin database upload, which the operator runs to copy a database to Neo4j Aura
+neo4j-push-to-cloud         console                                        neo4j-admin database upload, which the operator runs to copy a database to Neo4j Aura
+neo4j-push-to-cloud         console.neo4j.io                               neo4j-admin database upload, which the operator runs to copy a database to Neo4j Aura
+neo4j-push-to-cloud         opens-connections                              neo4j-admin database upload, which the operator runs to copy a database to Neo4j Aura
+neo4j-push-to-cloud         support.neo4j.com                              neo4j-admin database upload, which the operator runs to copy a database to Neo4j Aura
+neo4j-server                guides.neo4j.com                               names of the default content security policy and guide allowlist; the server contacts neither
+neo4j-server                opens-connections                              diagnostics commands, which connect to this server
+neo4j-server                spatialreference.org                           the name of a coordinate system, never contacted
+neo4j-udc                   classes-954c7b14ffa37e18                       sends the usage report; dbms.usage_report.enabled is off in DozerDB
+neo4j-udc                   neo4j.com                                      a link in the log line of the usage report
+neo4j-udc                   opens-connections                              sends the usage report; dbms.usage_report.enabled is off in DozerDB
+neo4j-udc                   udc.neo4j.com                                  Neo4j's usage report; dbms.usage_report.enabled is off in DozerDB
+neo4j-values                spatialreference.org                           the name of a coordinate system, never contacted
+netty-common                opens-connections                              library code; it connects only where its caller says
+netty-handler               opens-connections                              library code; it connects only where its caller says
+netty-transport             opens-connections                              library code; it connects only where its caller says
+osgi-resource-locator       opens-connections                              library code; it connects only where its caller says
+oshi-common                 opens-connections                              library code; it connects only where its caller says
+parquet-jackson             opens-connections                              library code; it connects only where its caller says
+picocli                     opens-connections                              library code; it connects only where its caller says
+resources                   neo4j.com                                      a documentation link in a message
+scala-library               opens-connections                              library code; it connects only where its caller says
+scala-reflect               opens-connections                              library code; it connects only where its caller says
+shiro-lang                  opens-connections                              library code; it connects only where its caller says
+snappy-java                 opens-connections                              library code; it connects only where its caller says
+#
+# Harmless in any component: addresses in namespaces, licences, comments and messages, never contacted
+*                           apache.org                                     an address in a text or a namespace
+*                           blog.thetaphi.de                               an address in a text or a namespace
+*                           bugs.chromium.org                              an address in a text or a namespace
+*                           bugs.webkit.org                                an address in a text or a namespace
+*                           bugzilla.mozilla.org                           an address in a text or a namespace
+*                           code.google.com                                an address in a text or a namespace
+*                           code.visualstudio.com                          an address in a text or a namespace
+*                           commons.apache.org                             an address in a text or a namespace
+*                           datatracker.ietf.org                           an address in a text or a namespace
+*                           dequeuniversity.com                            an address in a text or a namespace
+*                           dev.apollodata.com                             an address in a text or a namespace
+*                           developer.mozilla.org                          an address in a text or a namespace
+*                           developers.google.com                          an address in a text or a namespace
+*                           docs.google.com                                an address in a text or a namespace
+*                           docs.oracle.com                                an address in a text or a namespace
+*                           docs.scala-lang.org                            an address in a text or a namespace
+*                           dotty.epfl.ch                                  an address in a text or a namespace
+*                           dozerdb.org                                    an address in a text or a namespace
+*                           drafts.csswg.org                               an address in a text or a namespace
+*                           dreampuf.github.io                             an address in a text or a namespace
+*                           eclipse.dev                                    an address in a text or a namespace
+*                           eclipse.org                                    an address in a text or a namespace
+*                           en.wikichip.org                                an address in a text or a namespace
+*                           en.wikipedia.org                               an address in a text or a namespace
+*                           facebook.github.io                             an address in a text or a namespace
+*                           fb.me                                          an address in a text or a namespace
+*                           feross.org                                     an address in a text or a namespace
+*                           fontawesome.io                                 an address in a text or a namespace
+*                           fsf.org                                        an address in a text or a namespace
+*                           gcc.gnu.org                                    an address in a text or a namespace
+*                           getbootstrap.com                               an address in a text or a namespace
+*                           gist.github.com                                an address in a text or a namespace
+*                           git.io                                         an address in a text or a namespace
+*                           github.com                                     an address in a text or a namespace
+*                           glassfish.dev.java.net                         an address in a text or a namespace
+*                           glassfish.java.net                             an address in a text or a namespace
+*                           go.microsoft.com                               an address in a text or a namespace
+*                           googlechrome.github.io                         an address in a text or a namespace
+*                           hacks.mozilla.org                              an address in a text or a namespace
+*                           help.yahoo.com                                 an address in a text or a namespace
+*                           html.spec.whatwg.org                           an address in a text or a namespace
+*                           jakarta.ee                                     an address in a text or a namespace
+*                           java.sun.com                                   an address in a text or a namespace
+*                           javax.ee                                       an address in a text or a namespace
+*                           javax.xml.xmlconstants                         an address in a text or a namespace
+*                           jaxb.dev.java.net                              an address in a text or a namespace
+*                           jedwatson.github.io                            an address in a text or a namespace
+*                           jersey.java.net                                an address in a text or a namespace
+*                           jetty.eclipse.org                              an address in a text or a namespace
+*                           jetty.mortbay.org                              an address in a text or a namespace
+*                           jetty.org                                      an address in a text or a namespace
+*                           json-schema.org                                an address in a text or a namespace
+*                           jvnet.org                                      an address in a text or a namespace
+*                           kovart.github.io                               an address in a text or a namespace
+*                           lea.verou.me                                   an address in a text or a namespace
+*                           linear.app                                     an address in a text or a namespace
+*                           lists.apache.org                               an address in a text or a namespace
+*                           lodash.com                                     an address in a text or a namespace
+*                           logging.apache.org                             an address in a text or a namespace
+*                           marked.js.org                                  an address in a text or a namespace
+*                           members.unine.ch                               an address in a text or a namespace
+*                           msdn.microsoft.com                             an address in a text or a namespace
+*                           mths.be                                        an address in a text or a namespace
+*                           netty.io                                       an address in a text or a namespace
+*                           npms.io                                        an address in a text or a namespace
+*                           openjdk.java.net                               an address in a text or a namespace
+*                           openjsf.org                                    an address in a text or a namespace
+*                           opensource.org                                 an address in a text or a namespace
+*                           oss.oracle.com                                 an address in a text or a namespace
+*                           picocli.info                                   an address in a text or a namespace
+*                           purl.eligrey.com                               an address in a text or a namespace
+*                           r12a.github.io                                 an address in a text or a namespace
+*                           react-dnd.github.io                            an address in a text or a namespace
+*                           reactjs.org                                    an address in a text or a namespace
+*                           redux.js.org                                   an address in a text or a namespace
+*                           relaxng.org                                    an address in a text or a namespace
+*                           sass-lang.com                                  an address in a text or a namespace
+*                           schema.org                                     an address in a text or a namespace
+*                           schemas.xmlsoap.org                            an address in a text or a namespace
+*                           shiro.apache.org                               an address in a text or a namespace
+*                           snowballstem.org                               an address in a text or a namespace
+*                           stackoverflow.com                              an address in a text or a namespace
+*                           strategoxt.org                                 an address in a text or a namespace
+*                           stuk.github.io                                 an address in a text or a namespace
+*                           support.google.com                             an address in a text or a namespace
+*                           support.microsoft.com                          an address in a text or a namespace
+*                           tailwindcss.com                                an address in a text or a namespace
+*                           tiswww.case.edu                                an address in a text or a namespace
+*                           tools.ietf.org                                 an address in a text or a namespace
+*                           tukaani.org                                    an address in a text or a namespace
+*                           underscorejs.org                               an address in a text or a namespace
+*                           unlicense.org                                  an address in a text or a namespace
+*                           wadl.dev.java.net                              an address in a text or a namespace
+*                           webpack.js.org                                 an address in a text or a namespace
+*                           wiki.archlinux.org                             an address in a text or a namespace
+*                           wiki.whatwg.org                                an address in a text or a namespace
+*                           ws-i.org                                       an address in a text or a namespace
+*                           www.alias-i.com                                an address in a text or a namespace
+*                           www.apache.org                                 an address in a text or a namespace
+*                           www.bing.com                                   an address in a text or a namespace
+*                           www.bohemiancoding.com                         an address in a text or a namespace
+*                           www.dmoz.org                                   an address in a text or a namespace
+*                           www.eclipse.dev                                an address in a text or a namespace
+*                           www.eclipse.org                                an address in a text or a namespace
+*                           www.fsf.org                                    an address in a text or a namespace
+*                           www.gnu.org                                    an address in a text or a namespace
+*                           www.iana.org                                   an address in a text or a namespace
+*                           www.ibm.com                                    an address in a text or a namespace
+*                           www.ietf.org                                   an address in a text or a namespace
+*                           www.jenitennison.com                           an address in a text or a namespace
+*                           www.opengis.net                                an address in a text or a namespace
+*                           www.opensource.org                             an address in a text or a namespace
+*                           www.openssl.org                                an address in a text or a namespace
+*                           www.owasp.org                                  an address in a text or a namespace
+*                           www.rfc-editor.org                             an address in a text or a namespace
+*                           www.scala-lang.org                             an address in a text or a namespace
+*                           www.semantic-ui.com                            an address in a text or a namespace
+*                           www.serif.com                                  an address in a text or a namespace
+*                           www.slf4j.org                                  an address in a text or a namespace
+*                           www.sun.com                                    an address in a text or a namespace
+*                           www.users.muohio.edu                           an address in a text or a namespace
+*                           www.w3.org                                     an address in a text or a namespace
+*                           www.whatwg.org                                 an address in a text or a namespace
+*                           xml.apache.org                                 an address in a text or a namespace
+*                           xml.org                                        an address in a text or a namespace
+*                           xmlns.jcp.org                                  an address in a text or a namespace
+*                           zsh.sourceforge.net                            an address in a text or a namespace

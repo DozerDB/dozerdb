@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.MemoryPoolStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database neo4j pools metrics (Operations Manual 2026.10, "Database neo4j pools metrics"): the manual's template
+ * Database neo4j pools metrics (Operations Manual 2026.11, "Database neo4j pools metrics"): the manual's template
  * {@code <prefix>.database.<db>.pool.<pool>.<db>.<field>}, database name twice, for every pool a database holds (its
  * transaction pool and its "other" pool), with the same five fields as the global pools. One instance per started
  * database, built from the global pools filtered by that database's name; the database's pools exist before its

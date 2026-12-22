@@ -27,7 +27,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * Database metrics live and die with their database (Operations Manual 2026.10: "Database metrics are only
+ * Database metrics live and die with their database (Operations Manual 2026.11: "Database metrics are only
  * available during the lifetime of the database"): an administrator who creates a database sees its metrics in
  * the JMX domain once it is online, loses them when it is stopped, gets them back when it is started and loses
  * them when it is dropped. The system database has its own set like any other. DozerDB does not accept the

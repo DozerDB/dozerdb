@@ -21,11 +21,11 @@ import java.nio.file.Files;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
 import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.TreeSet;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.Consumer;
 import java.util.stream.Collectors;
 import java.util.zip.GZIPInputStream;
@@ -35,6 +35,7 @@ import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.settings.MetricsSettings;
 import org.dozerdb.metrics.settings.MetricsSettings.CompressionOption;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.neo4j.configuration.helpers.GlobbingPattern;
@@ -102,11 +103,15 @@ class CsvRotationIT {
                         .as("the live file starts with the header")
                         .startsWith("t,value");
             }
+            // The archive asserted on is the one the wait read: the exporter rotates every few milliseconds, so a
+            // second read of the same path may find the next archive half written, or none while it is being moved.
+            AtomicReference<ZipArchive> complete = new AtomicReference<>();
             Await.until("a complete ZIP archive is readable", () -> {
-                ZipArchive archive = zipArchive(dir.resolve(LIVE + ".1.zip"));
-                return archive != null && archive.lines().size() > 1;
+                ZipArchive read = zipArchive(dir.resolve(LIVE + ".1.zip"));
+                complete.set(read);
+                return read != null && read.lines().size() > 1;
             });
-            ZipArchive archive = zipArchive(dir.resolve(LIVE + ".1.zip"));
+            ZipArchive archive = complete.get();
             assertThat(archive.entries())
                     .as("one entry, named like the live file")
                     .containsExactly(LIVE);
@@ -184,23 +189,25 @@ class CsvRotationIT {
      * live file has no row yet.
      */
     private static List<List<String>> readTogether(Path dir, String... names) {
-        Instant deadline = Instant.now().plusSeconds(30);
-        while (Instant.now().isBefore(deadline)) {
+        List<List<String>> together = new ArrayList<>();
+        WaitLimit.until("the files " + List.of(names) + " all have a row at once", () -> {
             try {
                 List<List<String>> snapshot = new ArrayList<>();
                 for (String name : names) {
                     snapshot.add(Files.readAllLines(dir.resolve(name)));
                 }
                 if (snapshot.stream().allMatch(lines -> lines.size() >= 2)) {
-                    return snapshot;
+                    together.addAll(snapshot);
+                    return true;
                 }
             } catch (NoSuchFileException rotatedMeanwhile) {
-                Thread.onSpinWait();
+                // Read again.
             } catch (IOException e) {
                 throw new UncheckedIOException(e);
             }
-        }
-        throw new AssertionError("The files " + List.of(names) + " never all had a row at once");
+            return false;
+        });
+        return together;
     }
 
     private static long firstSecond(List<String> lines) {

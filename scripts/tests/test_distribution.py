@@ -1,5 +1,7 @@
 """Archive additions, required contents, the version pin check, the patch literal check and configuration parsing
 of scripts/distribution.py."""
+import contextlib
+import fcntl
 import gzip
 import importlib.util
 import io
@@ -10,6 +12,7 @@ import tarfile
 import tempfile
 import time
 import unittest
+from unittest import mock
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile, ZipInfo
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
@@ -430,6 +433,178 @@ class ContentsTests(unittest.TestCase):
 
 
 
+
+class OwnBuildTests(unittest.TestCase):
+    """The archives and the plugin carry this checkout's own core and Browser, byte for byte: a repository another
+    checkout installed into meanwhile must stop the build, not ship."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.dir = pathlib.Path(directory.name)
+        self.core = self.dir / f'dozerdb-core-{VERSION}.jar'
+        self.browser = self.dir / f'dozerdb-browser-{VERSION}.jar'
+        self.core.write_bytes(b'core of this checkout')
+        self.jar(self.browser, {'browser/index.html': b'<title>this checkout</title>', 'browser/app.js': b'a'})
+        self.own = {f'{ROOT}/lib/{self.core.name}': self.core, f'{ROOT}/lib/{self.browser.name}': self.browser}
+
+    def jar(self, path, entries):
+        with ZipFile(path, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        return path
+
+    def tarball(self, entries):
+        path = self.dir / f'dozerdb-{VERSION}-unix.tar.gz'
+        with tarfile.open(path, 'w:gz') as tar:
+            for name, data in entries.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        return path
+
+    def zipball(self, entries):
+        return self.jar(self.dir / f'dozerdb-{VERSION}-windows.zip', entries)
+
+    def test_an_archive_with_this_checkout_s_core_and_browser_passes(self):
+        entries = {name: path.read_bytes() for name, path in self.own.items()}
+        for archive in (self.tarball(entries), self.zipball(entries)):
+            self.assertEqual(distribution.foreign_entries(archive, self.own), [])
+
+    def test_an_archive_with_another_checkout_s_browser_names_the_entry(self):
+        other = self.jar(self.dir / 'other.jar', {'browser/index.html': b'<title>other checkout</title>'})
+        entries = {f'{ROOT}/lib/{self.core.name}': self.core.read_bytes(),
+                   f'{ROOT}/lib/{self.browser.name}': other.read_bytes()}
+        for archive in (self.tarball(entries), self.zipball(entries)):
+            self.assertEqual(distribution.foreign_entries(archive, self.own), [f'{ROOT}/lib/{self.browser.name}'])
+
+    def test_a_missing_entry_is_named(self):
+        archive = self.tarball({f'{ROOT}/lib/{self.browser.name}': self.browser.read_bytes()})
+        self.assertEqual(distribution.foreign_entries(archive, self.own), [f'{ROOT}/lib/{self.core.name}'])
+
+    def test_a_plugin_with_this_checkout_s_browser_passes(self):
+        plugin = self.jar(self.dir / 'plugin.jar', {'org/dozerdb/A.class': b'c', 'browser/index.html':
+                                                    b'<title>this checkout</title>', 'browser/app.js': b'a'})
+        self.assertEqual(distribution.foreign_browser_entries(plugin, self.browser), [])
+
+    def test_a_plugin_that_shaded_another_checkout_s_browser_names_the_entries(self):
+        plugin = self.jar(self.dir / 'plugin.jar', {'browser/index.html': b'<title>other checkout</title>',
+                                                    'browser/stale.js': b's'})
+        self.assertEqual(distribution.foreign_browser_entries(plugin, self.browser),
+                         ['browser/app.js', 'browser/index.html', 'browser/stale.js'])
+
+    def test_the_bundle_stops_on_a_foreign_entry(self):
+        archive = self.tarball({f'{ROOT}/lib/{self.core.name}': b'core of another checkout',
+                                f'{ROOT}/lib/{self.browser.name}': self.browser.read_bytes()})
+        with self.assertRaisesRegex(SystemExit, f'lib/{self.core.name}'):
+            distribution.check_own_build(archive, self.own)
+
+    def test_the_upstream_build_installs_into_the_checkout_s_own_repository(self):
+        command = distribution.upstream_build(pathlib.Path('/checkout/.build-local/neo4j-source'))
+        self.assertEqual(command[0], distribution.ROOT / 'scripts/maven.sh')
+        self.assertEqual(command[1], '--checkout-repository')
+        self.assertIn('install', command)
+
+
+
+class BundleOwnBuildTests(unittest.TestCase):
+    """bundle() itself stops on a plugin or an archive that does not carry this checkout's core and Browser: a
+    synthetic checkout whose upstream archives and plugin are built here."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.root = pathlib.Path(directory.name)
+        patch = mock.patch.object(distribution, 'ROOT', self.root)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.version = distribution.VERSION
+        self.browser = {'browser/index.html': b'<title>this checkout</title>'}
+        self.jars = {
+            'core': self.jar(self.component('core'), {'org/neo4j/server/DozerDbEntryPoint.class': b'c'}),
+            'browser': self.jar(self.component('browser'), self.browser),
+            'metrics': self.jar(self.component('metrics'), {'META-INF/DOZERDB-NOTICE.txt': b'notice'}),
+            'procedures': self.jar(self.component('procedures'), {'org/dozerdb/procedures/P.class': b'p'}),
+            'query-log': self.jar(self.component('query-log'), {'org/dozerdb/querylog/Q.class': b'q'}),
+        }
+        self.plugin = self.jar(self.root / 'plugin/target' / f'dozerdb-plugin-{self.version}.jar',
+                               {'org/dozerdb/A.class': b'a', **self.browser})
+        self.source = self.root / 'source'
+        (self.root / 'distribution').mkdir()
+        self.upstream(core=self.jars['core'].read_bytes(), browser=self.jars['browser'].read_bytes())
+
+    def component(self, name):
+        return self.root / name / 'target' / f'dozerdb-{name}-{self.version}.jar'
+
+    def jar(self, path, entries):
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with ZipFile(path, 'w') as archive:
+            for name, data in entries.items():
+                archive.writestr(name, data)
+        return path
+
+    def upstream(self, core, browser, unix_browser=None):
+        """The two archives the upstream assembly leaves, with the core and Browser JARs given (the Unix archive's
+        Browser JAR unix_browser when given)."""
+        top = f'dozerdb-{self.version}'
+        files = {f'{top}/conf/neo4j.conf': b'dbms.usage_report.enabled=false\ndbms.max_databases=100\n',
+                 f'{top}/LICENSE.txt': b'licence', f'{top}/lib/simpleclient-0.16.0.jar': b's',
+                 f'{top}/lib/dozerdb-core-{self.version}.jar': core,
+                 f'{top}/lib/dozerdb-browser-{self.version}.jar': browser}
+        outputs = self.source / 'packaging/standalone/target'
+        outputs.mkdir(parents=True, exist_ok=True)
+        with tarfile.open(outputs / f'{top}-unix.tar.gz', 'w:gz') as tar:
+            web = tarfile.TarInfo(f'{top}/web')
+            web.type = tarfile.DIRTYPE
+            tar.addfile(web)
+            unix = {**files, f'{top}/bin/neo4j': b'#!', f'{top}/bin/neo4j-admin': b'#!'}
+            if unix_browser is not None:
+                unix[f'{top}/lib/dozerdb-browser-{self.version}.jar'] = unix_browser
+            for name, data in unix.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+        with ZipFile(outputs / f'{top}-windows.zip', 'w') as archive:
+            archive.writestr(f'{top}/web/', b'')
+            for name, data in {**files, f'{top}/bin/neo4j.ps1': b'p', f'{top}/bin/neo4j.bat': b'b',
+                               f'{top}/bin/neo4j-admin.ps1': b'a'}.items():
+                archive.writestr(name, data)
+
+    def bundle(self):
+        with contextlib.redirect_stdout(io.StringIO()):
+            distribution.bundle(self.source)
+
+    def test_a_checkout_s_own_build_is_bundled(self):
+        self.bundle()
+        self.assertTrue((self.root / 'distribution/target' / f'dozerdb-{self.version}-unix.tar.gz').is_file())
+        self.assertTrue((self.root / 'distribution/target' / self.plugin.name).is_file())
+
+    def test_a_plugin_that_shaded_another_checkout_s_browser_stops_the_bundle(self):
+        self.jar(self.plugin, {'org/dozerdb/A.class': b'a', 'browser/index.html': b'<title>other</title>'})
+        with self.assertRaisesRegex(SystemExit, f'{self.plugin.name} does not carry this checkout'):
+            self.bundle()
+
+    def test_an_archive_with_another_checkout_s_browser_stops_the_bundle(self):
+        other = self.jar(self.root / 'other.jar', {'browser/index.html': b'<title>other</title>'})
+        self.upstream(core=self.jars['core'].read_bytes(), browser=other.read_bytes())
+        with self.assertRaisesRegex(SystemExit, f'lib/dozerdb-browser-{self.version}.jar'):
+            self.bundle()
+
+    def test_each_archive_is_compared_not_only_one(self):
+        other = self.jar(self.root / 'other.jar', {'browser/index.html': b'<title>other</title>'}).read_bytes()
+        own = self.jars['browser'].read_bytes()
+        for unix, windows, archive in ((other, own, 'unix.tar.gz'), (own, other, 'windows.zip')):
+            with self.subTest(archive):
+                self.upstream(core=self.jars['core'].read_bytes(), browser=windows, unix_browser=unix)
+                with self.assertRaisesRegex(SystemExit, f'{archive} does not carry this checkout'):
+                    self.bundle()
+
+    def test_an_archive_with_another_checkout_s_core_stops_the_bundle(self):
+        self.upstream(core=b'core of another checkout', browser=self.jars['browser'].read_bytes())
+        with self.assertRaisesRegex(SystemExit, f'lib/dozerdb-core-{self.version}.jar'):
+            self.bundle()
+
+
 class PomVersionTests(unittest.TestCase):
     """The exported tag's POM coordinates are rewritten to the Neo4j version before the upstream build."""
 
@@ -464,6 +639,35 @@ class PomVersionTests(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, 'Expected 3 POM coordinates 1.2.2, found 2'):
             distribution.rewrite_pom_versions(self.source, {'neo4jVersion': '1.2.3', 'pomVersion': '1.2.2',
                                                             'pomVersionOccurrences': 3})
+
+
+class UpstreamSourceTests(unittest.TestCase):
+    """The upstream clone is shared by every checkout that shares .build; the exported, patched and built source
+    is the checkout's own."""
+
+    def test_the_exported_source_belongs_to_the_checkout(self):
+        source = distribution.checkout.local(distribution.SOURCE)
+        self.assertEqual(source, distribution.checkout.LOCAL / 'neo4j-source')
+        self.assertNotIn('.build', source.relative_to(distribution.ROOT).parts)
+
+    def test_the_shared_clone_is_cloned_with_its_lock_held(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = pathlib.Path(directory)
+            calls = []
+
+            def run(*args, **kw):
+                with (build / 'neo4j-git.lock').open('a') as other:
+                    try:
+                        fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                        calls.append((args[1], 'unlocked'))
+                    except BlockingIOError:
+                        calls.append((args[1], 'locked'))
+
+            config = {'tag': '1.2.3', 'repository': 'https://example.test/neo4j.git'}
+            distribution.fetch_upstream(build / 'neo4j-git', config, build, run=run)
+            self.assertEqual(calls, [('clone', 'locked')])
+            with (build / 'neo4j-git.lock').open('a') as other:
+                fcntl.flock(other, fcntl.LOCK_EX | fcntl.LOCK_NB)  # released afterwards
 
 
 if __name__ == '__main__':

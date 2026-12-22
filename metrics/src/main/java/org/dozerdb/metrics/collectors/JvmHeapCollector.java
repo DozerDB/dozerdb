@@ -15,7 +15,7 @@ import java.lang.management.MemoryUsage;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM heap metrics (Operations Manual 2026.10, "JVM Heap metrics"): {@code vm.heap.committed},
+ * JVM heap metrics (Operations Manual 2026.11, "JVM Heap metrics"): {@code vm.heap.committed},
  * {@code vm.heap.used} and {@code vm.heap.max} in bytes, global, read from the platform {@link MemoryMXBean}.
  */
 public final class JvmHeapCollector implements Collector {

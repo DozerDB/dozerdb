@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Copyright (c) DozerDB
+# ALL RIGHTS RESERVED.
+#
+# DozerDb is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
 """Assemble pinned upstream Neo4j with checkout-local DozerDB artifacts and collect the release bundle.
 
 The bundle in distribution/target is the complete set of files later published to the
@@ -28,13 +36,17 @@ from typing import NamedTuple
 import xml.etree.ElementTree as ET
 from zipfile import ZipFile, ZipInfo
 
+import checkout
 import release_line
 
 ROOT = Path(__file__).resolve().parent.parent
 CONFIG = release_line.read_config()
 # The distribution version the pins derive; the build stops here when they disagree.
 VERSION = release_line.pinned_version(CONFIG)
+# Downloads and the upstream clone, which several checkouts may share (scripts/checkout.py).
 BUILD = ROOT / '.build'
+# The upstream source this checkout exports, patches and builds: its own, so that checkouts build at the same time.
+SOURCE = 'neo4j-source'
 NS = {'m': 'http://maven.apache.org/POM/4.0.0'}
 NOTICE = 'DOZERDB-NOTICE.txt'
 # The DozerDB components the archives carry in lib/, every JAR named by the distribution version.
@@ -160,24 +172,30 @@ def check_patch(patch, version):
     if problems:
         raise SystemExit('\n'.join(problems))
 
+def fetch_upstream(repo, config, build, run=run):
+    """Make the pinned tag available in the upstream clone. The clone may be shared by several checkouts, also of
+    different release lines, so it is cloned or fetched into with its lock held."""
+    with checkout.exclusive(build / 'neo4j-git.lock'):
+        if not repo.exists():
+            run('git', 'clone', '--depth=1', '--single-branch', '--branch', config['tag'], config['repository'], repo)
+        elif subprocess.run(['git', '-C', str(repo), 'rev-parse', '--verify', '--quiet', config['tag']+'^{commit}'],
+                            stdout=subprocess.DEVNULL).returncode != 0:
+            # An earlier pin's shallow clone lacks later tags; fetch only the pinned tag.
+            run('git', '-C', repo, 'fetch', '--depth=1', config['repository'], 'tag', config['tag'], '--no-tags')
+
 def prepare():
     BUILD.mkdir(exist_ok=True)
     check_pins(VERSION, restated_versions())
     repo = Path(os.environ.get('NEO4J_SOURCE_REPOSITORY', BUILD / 'neo4j-git')).resolve()
-    if not repo.exists():
-        run('git', 'clone', '--depth=1', '--single-branch', '--branch', CONFIG['tag'], CONFIG['repository'], repo)
-    elif subprocess.run(['git', '-C', str(repo), 'rev-parse', '--verify', '--quiet', CONFIG['tag']+'^{commit}'],
-                        stdout=subprocess.DEVNULL).returncode != 0:
-        # An earlier pin's shallow clone lacks later tags; fetch only the pinned tag.
-        run('git', '-C', repo, 'fetch', '--depth=1', CONFIG['repository'], 'tag', CONFIG['tag'], '--no-tags')
+    fetch_upstream(repo, CONFIG, BUILD)
     commit = subprocess.check_output(['git', '-C', str(repo), 'rev-parse', CONFIG['tag']+'^{commit}'], text=True).strip()
     if commit != CONFIG['commit']:
         raise SystemExit(f'Pinned Neo4j tag mismatch: expected {CONFIG["commit"]}, got {commit}')
-    source = BUILD / 'neo4j-source'
+    source = checkout.local(SOURCE)
     if source.exists():
         shutil.rmtree(source)
     source.mkdir()
-    archive = BUILD / 'neo4j-source.tar'
+    archive = checkout.local('neo4j-source.tar')
     run('git', '-C', repo, 'archive', '--format=tar', '--output', archive, CONFIG['commit'])
     run('tar', '-xf', archive, '-C', source)
     archive.unlink()
@@ -185,7 +203,7 @@ def prepare():
     patch = ROOT / 'distribution' / CONFIG['patch']
     check_patch(patch, VERSION)
     # --check refuses context drift. GIT_CEILING_DIRECTORIES prevents using the enclosing monorepo.
-    env = {**os.environ, 'GIT_CEILING_DIRECTORIES': str(BUILD)}
+    env = {**os.environ, 'GIT_CEILING_DIRECTORIES': str(checkout.LOCAL)}
     run('git', 'apply', '--check', patch, cwd=source, env=env)
     run('git', 'apply', patch, cwd=source, env=env)
     web = source / 'packaging/standalone/standalone-community/src/main/distribution/text/community/web'
@@ -201,12 +219,17 @@ def main():
     # 130-module reactor has exhausted it ("Out of space in CodeCache for adapters"), so reserve more.
     env = {**os.environ, 'MAVEN_OPTS': upstream_jvm.replace('\n', ' ')+' -XX:ReservedCodeCacheSize=256m '
                                        + os.environ.get('MAVEN_OPTS', '-Xmx3048m')}
-    run(ROOT / 'scripts/maven.sh', f'-Dmaven.multiModuleProjectDirectory={source}', '-f', source / 'pom.xml', '-pl',
-        'packaging/standalone/standalone-community', '-am', 'install', '-DfullBuild',
-        '-Dlicense.skip=true', '-Dlicensing.skip=true', '-DskipTests',
-        '-Dcheckstyle.skip=true', '-Dscalastyle.skip=true', '-Drevapi.skip=true',
-        '-Dspotless.check.skip=true', env=env)
+    run(*upstream_build(source), env=env)
     bundle(source)
+
+def upstream_build(source):
+    """The Maven command that builds the patched upstream reactor up to the standalone archives. It runs on the
+    checkout's own repository: the patched POM takes core and Browser from a repository (the plugin build and
+    scripts/browser-jar.sh install them there), and the upstream modules it installs are this checkout's build."""
+    return [ROOT / 'scripts/maven.sh', '--checkout-repository', f'-Dmaven.multiModuleProjectDirectory={source}',
+            '-f', source / 'pom.xml', '-pl', 'packaging/standalone/standalone-community', '-am', 'install',
+            '-DfullBuild', '-Dlicense.skip=true', '-Dlicensing.skip=true', '-DskipTests', '-Dcheckstyle.skip=true',
+            '-Dscalastyle.skip=true', '-Drevapi.skip=true', '-Dspotless.check.skip=true']
 
 def checksum(path):
     digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -222,7 +245,7 @@ class Addition(NamedTuple):
 
 def dozerdb_additions(root, metrics_jar, procedures_jar, query_log_jar, version=VERSION):
     """The metrics, procedures and query-log artifacts beside core in lib/ and the DozerDB notice beside Neo4j's; the
-    notice comes from the metrics JAR, the one artifact that adds a library (the other two add none)."""
+    notice comes from the metrics JAR, the shared notice vehicle for added libraries."""
     with ZipFile(metrics_jar) as jar:
         if any(name.startswith('com/codahale/') for name in jar.namelist()):
             raise SystemExit(f'Metrics artifact is not shaded: {metrics_jar}')
@@ -306,9 +329,44 @@ def verify_archive(archive):
             raise SystemExit(f'{archive.name} is missing {required}')
     if any(n.startswith(f'{root}/lib/dozerdb-plugin') for n in names):
         raise SystemExit(f'{archive.name} must not contain the shaded plugin')
+    if any(n.startswith(f'{root}/lib/nimbus-jose-jwt-') for n in names):
+        raise SystemExit(f'{archive.name} must carry Nimbus only inside the relocated core artifact')
     defaults = configuration_defaults(conf)
     if defaults.get('dbms.usage_report.enabled') != 'false' or defaults.get('dbms.max_databases') != '100':
         raise SystemExit(f'{archive.name} does not carry the DozerDB configuration defaults')
+
+def archive_entry(archive, name):
+    """The bytes of one file entry of a bundled archive, or None when it has none of that name."""
+    if archive.suffix == '.zip':
+        with ZipFile(archive) as zf:
+            return zf.read(name) if name in zf.namelist() else None
+    with tarfile.open(archive, 'r:gz') as tar:
+        try:
+            member = tar.getmember(name)
+        except KeyError:
+            return None
+        return tar.extractfile(member).read() if member.isfile() else None
+
+def foreign_entries(archive, own):
+    """The entries of own (archive entry name: this checkout's built file) the archive lacks or carries with other
+    bytes, sorted."""
+    return sorted(name for name, path in own.items() if archive_entry(archive, name) != path.read_bytes())
+
+def foreign_browser_entries(plugin, browser):
+    """The browser/ entries of the plugin that differ from this checkout's Browser JAR, are missing or are extra."""
+    def entries(path):
+        with ZipFile(path) as jar:
+            return {name: jar.read(name) for name in jar.namelist()
+                    if name.startswith('browser/') and not name.endswith('/')}
+    shaded, built = entries(plugin), entries(browser)
+    return sorted(name for name in shaded.keys() | built.keys() if shaded.get(name) != built.get(name))
+
+def check_own_build(archive, own):
+    """Stop the build when an archive does not carry this checkout's own core and Browser: a build that resolved them
+    from a repository another checkout installed into meanwhile."""
+    foreign = foreign_entries(archive, own)
+    if foreign:
+        raise SystemExit(f'{archive.name} does not carry this checkout\'s build of {", ".join(foreign)}')
 
 def bundle(source):
     """Place every publishable artifact of this release in distribution/target with a SHA-256 sidecar."""
@@ -318,18 +376,26 @@ def bundle(source):
     outputs = source / 'packaging/standalone/target'
     plugin = ROOT / 'plugin/target' / f'dozerdb-plugin-{version}.jar'
     jars = [component_jar(component) for component in ADDED]
-    for artifact, what in ((plugin, 'Shaded plugin'), *((jar, f'{component} artifact') for jar, component in zip(jars, ADDED))):
+    core, browser = component_jar('core'), component_jar('browser')
+    for artifact, what in ((plugin, 'Shaded plugin'), (core, 'core artifact'), (browser, 'browser artifact'),
+                           *((jar, f'{component} artifact') for jar, component in zip(jars, ADDED))):
         if not artifact.is_file():
             raise SystemExit(f'{what} missing; run the plugin build first: {artifact}')
     archives = [outputs / f'dozerdb-{version}-unix.tar.gz', outputs / f'dozerdb-{version}-windows.zip']
     for archive in archives:
         if not archive.is_file():
             raise SystemExit(f'Expected release artifact missing: {archive}')
-    additions = dozerdb_additions(f'dozerdb-{version}', *jars)
+    root = f'dozerdb-{version}'
+    own = {f'{root}/lib/{jar.name}': jar for jar in (core, browser)}
+    foreign = foreign_browser_entries(plugin, browser)
+    if foreign:
+        raise SystemExit(f'{plugin.name} does not carry this checkout\'s Browser build: {", ".join(foreign[:5])}')
+    additions = dozerdb_additions(root, *jars)
     for archive in archives:
         dest = target / archive.name
         add_to_archive(archive, dest, additions)
         verify_archive(dest)
+        check_own_build(dest, own)
         print(f'Bundled {dest} (sha256 {checksum(dest)})')
     dest = target / plugin.name
     shutil.copy2(plugin, dest)

@@ -25,13 +25,23 @@
 package org.neo4j.cypher.internal.administration
 
 import org.neo4j.configuration.Config
+import org.neo4j.configuration.DozerDbSettings
 import org.neo4j.cypher.internal.AdministrationCommandRuntime.makeAlterUserExecutionPlan
+import org.neo4j.cypher.internal.AdministrationCommandRuntime.runtimeStringValue
+import org.neo4j.cypher.internal.DelegatingExecutionPlan
 import org.neo4j.cypher.internal.ExecutionEngine
 import org.neo4j.cypher.internal.ExecutionPlan
-import org.neo4j.cypher.internal.ast.RemoveAuth
+import org.neo4j.cypher.internal.ast.NativeAuth
+import org.neo4j.cypher.internal.ast.PasswordChange
 import org.neo4j.cypher.internal.logical.plans.AlterUser
+import org.neo4j.cypher.internal.runtime.ExecutionMode
+import org.neo4j.cypher.internal.runtime.InputDataStream
+import org.neo4j.cypher.internal.runtime.QueryContext
+import org.neo4j.cypher.result.RuntimeResult
 import org.neo4j.internal.kernel.api.security.SecurityAuthorizationHandler
+import org.neo4j.kernel.impl.query.QuerySubscriber
 import org.neo4j.server.security.systemgraph.UserSecurityGraphComponent
+import org.neo4j.values.virtual.MapValue
 
 /**
  * A case class designed for planning the alteration of user properties within the Neo4j database.
@@ -61,15 +71,44 @@ case class DozerDbAlterUserExecutionPlanner(
    *  We are using the function name and api contract similar to that in Neo4j core to make it easier to compare to.
    */
   def planAlterUser(alterUser: AlterUser, sourceExecutionPlan: Option[ExecutionPlan]): ExecutionPlan = {
-    makeAlterUserExecutionPlan(
-      alterUser.userName,
-      alterUser.suspended,
-      alterUser.defaultDatabase,
-      nativeAuth = alterUser.nativeAuth,
-      externalAuths = Seq.empty,
-      removeAuths = RemoveAuth(all = false, List.empty)
-    )(sourceExecutionPlan, executionEngine, securityAuthorizationHandler, userSecurityGraphComponent, config)
+    def plan(nativeAuth: Option[NativeAuth]): ExecutionPlan =
+      makeAlterUserExecutionPlan(
+        alterUser.userName,
+        alterUser.suspended,
+        alterUser.defaultDatabase,
+        nativeAuth = nativeAuth,
+        externalAuths = alterUser.externalAuths,
+        removeAuths = alterUser.removeAuth,
+        validateAuth = DozerDbExternalAuthValidation(config)
+      )(sourceExecutionPlan, executionEngine, securityAuthorizationHandler, userSecurityGraphComponent, config)
 
+    val asWritten = plan(alterUser.nativeAuth)
+    alterUser.nativeAuth match {
+      case Some(auth)
+        if config.get(DozerDbSettings.security_hardened) && auth.password.nonEmpty && auth.changeRequired.isEmpty =>
+        // DozerDB delta, hardened profile: a password that someone else set must be changed by its user. Neo4j keeps
+        // the stored flag when the command has no CHANGE clause, which the user's own password still does here.
+        val changeRequired =
+          plan(Some(NativeAuth(auth.authAttributes :+ PasswordChange(requireChange = true)(auth.position))(
+            auth.position
+          )))
+        new DelegatingExecutionPlan(changeRequired) {
+          override def run(
+            queryContext: QueryContext,
+            executionMode: ExecutionMode,
+            params: MapValue,
+            prePopulateResults: Boolean,
+            input: InputDataStream,
+            subscriber: QuerySubscriber
+          ): RuntimeResult = {
+            val ownPassword = queryContext.transactionalContext.securityContext.subject()
+              .hasUsername(runtimeStringValue(alterUser.userName, params))
+            (if (ownPassword) asWritten else changeRequired)
+              .run(queryContext, executionMode, params, prePopulateResults, input, subscriber)
+          }
+        }
+      case _ => asWritten
+    }
   }
 
 }

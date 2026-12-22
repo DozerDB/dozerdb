@@ -34,7 +34,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The query execution metrics (Operations Manual 2026.10, "Query execution metrics") as an administrator observes
+ * The query execution metrics (Operations Manual 2026.11, "Query execution metrics") as an administrator observes
  * them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.<db>.db.query.execution.<metric>")}. Queries
  * run embedded and over Bolt (the Neo4j Java driver, through the query router) on the default database; the
  * metrics are read through the system database, so the reading query is never among the queries observed.

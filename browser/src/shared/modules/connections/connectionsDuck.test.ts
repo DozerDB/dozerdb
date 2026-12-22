@@ -28,6 +28,7 @@ import {
   DONE as DISCOVERY_DONE,
   updateDiscoveryConnection
 } from 'shared/modules/discovery/discoveryDuck'
+import { clearSsoSession, setSsoSession } from 'shared/services/sso/ssoSession'
 import forceResetPasswordQueryHelper, {
   MultiDatabaseNotSupportedError
 } from './forceResetPasswordQueryHelper'
@@ -298,6 +299,69 @@ describe('startupConnectEpic', () => {
     return p
   })
 })
+describe('startupConnectEpic after a single sign-on callback', () => {
+  const bus = createBus()
+  const epicMiddleware = createEpicMiddleware(connections.startupConnectEpic)
+  const mockStore = configureMockStore([
+    epicMiddleware,
+    createReduxMiddleware(bus)
+  ])
+  afterEach(() => clearSsoSession())
+
+  test('connects with the signed-in identity, not the saved connection', async () => {
+    setSsoSession({
+      accessToken: 'access-token-canary',
+      providerId: 'oidc-fixture',
+      issuer: 'https://idp.test/realms/dozer',
+      clientId: 'dozer-browser',
+      tokenEndpoint: 'https://idp.test/token',
+      tokenParams: {},
+      subject: 'subject',
+      username: 'external_reader',
+      boltHost: 'neo4j+s://db.test:7687'
+    })
+    const store = mockStore({
+      settings: { connectionTimeout: 30 },
+      connections: {
+        activeConnection: null,
+        connectionsById: {
+          [CONNECTION_ID]: {
+            id: CONNECTION_ID,
+            host: 'neo4j+s://db.test:7687',
+            username: 'stale_user',
+            password: '',
+            authenticationMethod: 'SSO'
+          }
+        },
+        allConnectionIds: [CONNECTION_ID]
+      }
+    })
+    const discovered = {
+      host: 'neo4j+s://db.test:7687',
+      username: 'external_reader',
+      password: '',
+      authenticationMethod: 'SSO' as const,
+      attemptSSOLogin: true
+    }
+    const seenBeforeConnect: unknown[][] = []
+    ;(bolt.openConnection as jest.Mock).mockReset()
+    ;(bolt.openConnection as jest.Mock).mockImplementation(() => {
+      seenBeforeConnect.push(store.getActions().slice())
+      return Promise.resolve()
+    })
+    const done = new Promise<void>(resolve =>
+      bus.take(connections.STARTUP_CONNECTION_SUCCESS, () => resolve())
+    )
+    epicMiddleware.replaceEpic(connections.startupConnectEpic)
+    store.dispatch({ type: DISCOVERY_DONE, discovered })
+    await done
+    expect(seenBeforeConnect.length).toBe(1)
+    expect(seenBeforeConnect[0]).toContainEqual(
+      updateDiscoveryConnection(discovered)
+    )
+  })
+})
+
 describe('retainCredentialsSettingsEpic', () => {
   // Given
   const bus = createBus()

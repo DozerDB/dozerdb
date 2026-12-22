@@ -16,6 +16,8 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+import wait_limit
+
 
 DATABASE = '${database}'
 EXPECTATIONS = ('present', 'increased', 'absent')
@@ -203,11 +205,13 @@ class Lifecycle:
     Prometheus rejects the query and anything else when it cannot be asked. Each assertion is polled every half
     scrape interval until it is met or timeout_scrape_intervals scrape intervals have passed."""
 
-    def __init__(self, fixture, database, query, scrape_interval, clock=time.monotonic, sleep=time.sleep):
+    def __init__(self, fixture, database, query, scrape_interval, clock=time.monotonic, sleep=time.sleep, minimum=0):
         self.fixture = fixture
         self.database = database
         self.query = query
-        self.timeout = fixture.timeout_scrape_intervals * scrape_interval
+        # The bound is never shorter than minimum: a flow passes the wait limit (scripts/wait_limit.py), so a few
+        # fast scrapes do not shorten the wait on a loaded host.
+        self.timeout = max(fixture.timeout_scrape_intervals * scrape_interval, minimum)
         self.interval = scrape_interval / 2
         self.clock = clock
         self.sleep = sleep
@@ -237,11 +241,15 @@ class Lifecycle:
             remaining = deadline - self.clock()
             if remaining <= 0:
                 waited = (f' within {self.timeout:g} s ({self.fixture.timeout_scrape_intervals:g} scrape intervals '
-                          f'of {self.interval * 2:g} s)')
+                          f'of {self.interval * 2:g} s'
+                          f'{"" if self.timeout == self.scrape_bound() else ", or the wait limit"})')
                 if error is not None:
                     return answer, f'{waited}: Prometheus could not be asked {query}: {error}'
                 return answer, f'{waited}: {query} returned {answer_text(answer)}'
             self.sleep(min(self.interval, remaining))
+
+    def scrape_bound(self):
+        return self.fixture.timeout_scrape_intervals * self.interval * 2
 
     def heading(self, assertion):
         return f'metrics {assertion.step} ({self.fixture.steps[assertion.step]}): {assertion.description}'
@@ -317,10 +325,10 @@ def interpret(status, body):
     raise QueryRejected(error) if document.get('errorType') == 'bad_data' else PrometheusError(error)
 
 
-def http(url, timeout=10):
-    """Status and body of a GET, an error status included."""
+def http(url, timeout=None):
+    """Status and body of a GET, an error status included; within the request limit by default."""
     try:
-        with urllib.request.urlopen(url, timeout=timeout) as response:
+        with urllib.request.urlopen(url, timeout=timeout or wait_limit.request()) as response:
             return response.status, response.read()
     except urllib.error.HTTPError as exc:
         return exc.code, exc.read()

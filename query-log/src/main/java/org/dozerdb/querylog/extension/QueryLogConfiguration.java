@@ -30,7 +30,8 @@ import org.dozerdb.querylog.entry.DetailLevel;
  * @param parameterLoggingEnabled {@code db.logs.query.parameter_logging_enabled}: whether the parameters segment is
  *     written
  * @param maxParameterLength {@code db.logs.query.max_parameter_length}: the length each parameter value is cut to
- * @param obfuscateLiterals {@code db.logs.query.obfuscate_literals}: whether the query text's literals are masked
+ * @param literalsAsParameters {@code db.logs.query.obfuscate_literals_format} is {@code PARAMETER}: whether an
+ *     obfuscated literal is written as a typed parameter rather than as {@code ******}
  * @param obfuscateErrors {@code db.logs.query.obfuscate_errors}: whether a failure is written as its status
  *     description alone
  * @param planDescriptionEnabled {@code db.logs.query.plan_description_enabled}: whether the plan table follows the
@@ -48,7 +49,7 @@ public record QueryLogConfiguration(
         Duration transactionThreshold,
         boolean parameterLoggingEnabled,
         int maxParameterLength,
-        boolean obfuscateLiterals,
+        boolean literalsAsParameters,
         boolean obfuscateErrors,
         boolean planDescriptionEnabled,
         boolean earlyRawLoggingEnabled,

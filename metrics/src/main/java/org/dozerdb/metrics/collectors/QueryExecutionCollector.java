@@ -18,7 +18,7 @@ import org.dozerdb.metrics.adapter.QueryExecutions;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Query execution metrics (Operations Manual 2026.10, "Query execution metrics"): the {@code db.query.execution.*}
+ * Query execution metrics (Operations Manual 2026.11, "Query execution metrics"): the {@code db.query.execution.*}
  * rows of one database. Nothing in Neo4j counts queries, so this collector listens to the end of every query of the
  * database while it is registered: a success increments the success counter and feeds the latency histogram with the
  * query's elapsed milliseconds, a failure increments the failure counter, and the same happens in the series of the

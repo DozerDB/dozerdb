@@ -26,7 +26,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The Neo4j memory pool metrics (Operations Manual 2026.10, "Global neo4j pools metrics" and "Database neo4j pools
+ * The Neo4j memory pool metrics (Operations Manual 2026.11, "Global neo4j pools metrics" and "Database neo4j pools
  * metrics") as an administrator observes them: {@code neo4j.dbms.pool.<pool>.<field>} for every global pool and
  * {@code neo4j.database.<db>.pool.<pool>.<db>.<field>} for every pool of a database. {@code <pool>} is the pool's
  * memory group as Neo4j names it, lower-cased with underscores ({@code bolt} and {@code transaction} in the manual's

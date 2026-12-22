@@ -35,6 +35,10 @@ private[internal] object DozerDbAdministrationParameters {
   }
 
   def compile(plan: LogicalPlan)(compilePlan: LogicalPlan => ExecutionPlan): ExecutionPlan = {
+    val passwordEnvelope = plan.folder.treeExists {
+      case _: org.neo4j.cypher.internal.logical.plans.SetOwnPassword => true
+      case _                                                         => false
+    }
     // Rewrite the plan and its input map together. Reserving the output prefix makes
     // the mapping injective, including when a client supplies a generated-looking key.
     // Sensitive markers remain attached; parameter values are never copied or rendered.
@@ -82,6 +86,16 @@ private[internal] object DozerDbAdministrationParameters {
         input: InputDataStream,
         subscriber: QuerySubscriber
       ): RuntimeResult = {
+        if (passwordEnvelope) {
+          queryContext.transactionalContext.securityContext match {
+            case context: org.dozerdb.security.NativeSecurityProvider.Context =>
+              // Only this command has an independently committed inner mutation. Grant its
+              // read-only outer acknowledgment before that mutation can publish revocation.
+              // This never authorizes further operations or a changed outer transaction.
+              context.lease().preauthorizeReadOnlyAcknowledgment()
+            case _ => ()
+          }
+        }
         val inputs = new MapValueBuilder(params.size())
         params.foreach((name: String, value: AnyValue) => {
           inputs.add(key(name), value)

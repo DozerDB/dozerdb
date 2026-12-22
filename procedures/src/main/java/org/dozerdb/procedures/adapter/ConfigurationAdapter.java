@@ -11,6 +11,7 @@ package org.dozerdb.procedures.adapter;
 
 import org.dozerdb.procedures.settings.RuntimeSettings;
 import org.neo4j.configuration.Config;
+import org.neo4j.configuration.GraphDatabaseSettings;
 import org.neo4j.configuration.SettingImpl;
 import org.neo4j.graphdb.config.Setting;
 
@@ -38,14 +39,36 @@ final class ConfigurationAdapter implements RuntimeSettings {
 
     @Override
     public void set(String setting, String value) {
+        protectHardenedProfile(setting);
         apply(declared(setting), value);
     }
 
     @Override
     public void reset(String setting) {
+        protectHardenedProfile(setting);
         // A null value is how the configuration represents "not configured": the entry falls back to its default and
         // reports the default as its source.
         config.setDynamicByUser(declared(setting), null, scope);
+    }
+
+    /**
+     * The runtime changes the hardened profile refuses: TLS policy settings, which take effect only from neo4j.conf
+     * with a restart, and early raw query logging, whose entries carry query text with its passwords before parsing.
+     */
+    private void protectHardenedProfile(String setting) {
+        // Optional lookup keeps this module loadable without DozerDB core. Only that core declares the profile.
+        var profile = config.getDeclaredSettings().get("dbms.security.hardened");
+        if (profile == null || !Boolean.TRUE.equals(config.get(profile))) {
+            return;
+        }
+        if (setting.startsWith("dbms.ssl.policy.")) {
+            throw new IllegalArgumentException("dbms.security.hardened requires TLS policy changes in neo4j.conf "
+                    + "followed by a restart; runtime change or reset refused for '" + setting + "'");
+        }
+        if (setting.equals(GraphDatabaseSettings.log_queries_early_raw_logging_enabled.name())) {
+            throw new IllegalArgumentException("dbms.security.hardened refuses early raw query logging; runtime "
+                    + "change or reset refused for '" + setting + "'");
+        }
     }
 
     private <T> void apply(SettingImpl<T> setting, String value) {

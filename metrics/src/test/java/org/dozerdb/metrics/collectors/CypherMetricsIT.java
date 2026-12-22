@@ -34,7 +34,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The Cypher metrics (Operations Manual 2026.10, "Cypher metrics") as an administrator observes them:
+ * The Cypher metrics (Operations Manual 2026.11, "Cypher metrics") as an administrator observes them:
  * {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.cypher_cache_<kind>_<metric>")} and
  * {@code ...neo4j.database.neo4j.cypher.replan_events}. Each test runs real queries on the default database and
  * reads the metrics through the system database, whose own query caches are not the ones observed. The server
@@ -335,7 +335,7 @@ class CypherMetricsIT {
     }
 
     /**
-     * Cypher metrics follow the database (Operations Manual 2026.10: "Database metrics are only available during the
+     * Cypher metrics follow the database (Operations Manual 2026.11: "Database metrics are only available during the
      * lifetime of the database"): a created database brings its own replan counter and cache gauges, a dropped one
      * takes them away. DozerDB does not accept the {@code WAIT} clause, so the test polls {@code SHOW DATABASES}.
      */

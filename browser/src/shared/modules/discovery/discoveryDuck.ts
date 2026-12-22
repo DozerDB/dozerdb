@@ -18,18 +18,25 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { URL } from 'whatwg-url'
-import {
-  authLog,
-  authRequestForSSO,
-  defaultSearchParamsToRemoveAfterAutoRedirect,
-  getSSOServerIdIfShouldRedirect,
-  handleAuthFromRedirect,
-  removeSearchParamsInBrowserHistory,
-  wasRedirectedBackFromSSOServer
-} from 'neo4j-client-sso'
+import { authLog } from 'neo4j-client-sso'
 
 import { getAndMergeDiscoveryData } from './discoveryHelpers'
+import {
+  hostingProvidersFor,
+  mergedProviders,
+  providersFor
+} from 'shared/services/sso/providerOrigin'
 import { generateBoltUrl } from 'services/boltscheme.utils'
+import { SSO } from 'services/bolt/boltHelpers'
+import {
+  abandonSsoCallback,
+  beginSsoLogin,
+  completeSsoLogin,
+  hasSsoCallback,
+  isHostingServer,
+  pendingSsoBoltHost,
+  takeSsoAutoRedirect
+} from 'shared/services/sso/pkceFlow'
 import {
   APP_START,
   CLOUD_SCHEMES,
@@ -37,6 +44,7 @@ import {
   getAllowedBoltSchemes,
   getHostedUrl,
   hasDiscoveryEndpoint,
+  hostingServerDiscovered,
   inDesktop
 } from 'shared/modules/app/appDuck'
 import {
@@ -162,11 +170,12 @@ export const discoveryOnStartupEpic = (some$: any, store: any) => {
         action.discoveryUrl = discoveryUrl
       }
 
-      const sessionStorageHost = sessionStorage.getItem(
-        AUTH_STORAGE_CONNECT_HOST
-      )
+      // A sign-in callback is completed against the Bolt host its transaction was started for.
+      const sessionStorageHost =
+        (hasSsoCallback() && pendingSsoBoltHost()) ||
+        sessionStorage.getItem(AUTH_STORAGE_CONNECT_HOST)
+      sessionStorage.removeItem(AUTH_STORAGE_CONNECT_HOST)
       if (sessionStorageHost) {
-        sessionStorage.removeItem(AUTH_STORAGE_CONNECT_HOST)
         action.sessionStorageHost = sessionStorageHost
       }
 
@@ -182,7 +191,7 @@ export const discoveryOnStartupEpic = (some$: any, store: any) => {
       if (inDesktop(store.getState())) {
         return { type: 'NOOP' }
       }
-      const discoveryData = await getAndMergeDiscoveryData({
+      const merged = await getAndMergeDiscoveryData({
         action,
         hostedUrl: getHostedUrl(store.getState()) ?? window.location.href,
         hasDiscoveryEndpoint: hasDiscoveryEndpoint(store.getState()),
@@ -193,7 +202,15 @@ export const discoveryOnStartupEpic = (some$: any, store: any) => {
           )
       })
 
-      if (!discoveryData) {
+      const hostingBoltServer = merged?.hostingServer?.host ?? null
+      store.dispatch(hostingServerDiscovered(hostingBoltServer))
+      const servedThisBrowser = (boltHost: unknown) =>
+        isHostingServer(hostingBoltServer, boltHost)
+      if (!merged) {
+        if (hasSsoCallback()) {
+          abandonSsoCallback()
+          authLog('Single sign-on callback dropped: no server discovery')
+        }
         return {
           type: DONE,
           discovered: {
@@ -202,60 +219,97 @@ export const discoveryOnStartupEpic = (some$: any, store: any) => {
           }
         }
       }
+      const { hostingServer, providerLists, ...discoveryData } = merged
+      if (action.discoveryUrl) discoveryData.hasDiscoveryUrl = true
+      // The serving server is the authority on its own providers.
+      if (
+        hostingServer &&
+        discoveryData.host &&
+        servedThisBrowser(discoveryData.host)
+      ) {
+        Object.assign(
+          discoveryData,
+          hostingProvidersFor(discoveryData.host, hostingServer)
+        )
+      }
       const SSOProviders = discoveryData.SSOProviders || []
 
       let SSOError =
         SSOProviders.length > 0 ? undefined : NO_SSO_PROVIDERS_ERROR_TEXT
-      const SSORedirectId = getSSOServerIdIfShouldRedirect()
+      const SSORedirectId = takeSsoAutoRedirect()
       if (SSORedirectId) {
         authLog(`Initialized with idpId: "${SSORedirectId}"`)
 
-        removeSearchParamsInBrowserHistory(
-          defaultSearchParamsToRemoveAfterAutoRedirect
-        )
-        const selectedSSOProvider = SSOProviders.find(
-          ({ id }) => id === SSORedirectId
-        )
-        if (selectedSSOProvider)
+        const target = discoveryData.host || ''
+        // An automatic sign-in uses only what the hosting server's own discovery advertises: its provider and its
+        // Bolt server. A server or provider named by a link, a discovery URL or a saved connection could be
+        // anyone's, so its sign-in is started only by the user, on the form that shows the server's address.
+        const hostingProvider =
+          hostingServer && servedThisBrowser(target)
+            ? providersFor(hostingServer.host, hostingServer).find(
+                ({ id }) => id === SSORedirectId
+              )
+            : undefined
+        const offered = [
+          ...SSOProviders,
+          ...providersFor(hostingServer?.host, hostingServer)
+        ].some(({ id }) => id === SSORedirectId)
+        if (hostingServer && hostingProvider) {
           try {
-            await authRequestForSSO(selectedSSOProvider)
+            await beginSsoLogin(hostingProvider, hostingServer.host)
           } catch (e) {
             if (e instanceof Error) {
               SSOError = e.message
               authLog(e.message)
             }
           }
-        else {
+        } else if (offered) {
+          discoveryData.authenticationMethod = SSO
+          SSOError = servedThisBrowser(target)
+            ? 'Single sign-on was not started automatically because the server that served this Browser does not offer the requested provider. Choose a provider to sign in.'
+            : `Single sign-on to ${target} was not started automatically because that server did not serve this Browser. Check the connect URL, then choose the provider to sign in.`
+          authLog(
+            'Automatic single sign-on refused: the server or provider did not come from the serving server'
+          )
+        } else {
           authLog(
             `No SSO provider with id: "${SSORedirectId}" found in discovery data`
           )
         }
-      } else if (wasRedirectedBackFromSSOServer()) {
-        authLog('Initializing auth_flow_step redirect')
+      } else if (hasSsoCallback()) {
+        authLog('Completing the single sign-on callback')
 
         try {
-          const creds = await handleAuthFromRedirect(SSOProviders)
-
-          if (SSOError) {
-            discoveryData.SSOError = SSOError
-          }
+          // Checked against the providers of the server the sign-in was started for, from its own discovery,
+          // merged as for the connect form: lists from the server's own address first on a provider id collision.
+          const { username, boltHost } = await completeSsoLogin(
+            startedFor =>
+              mergedProviders(startedFor, providerLists).SSOProviders ?? []
+          )
 
           return {
             type: DONE,
             discovered: {
               ...discoveryData,
-              ...creds,
+              // Connect to the server the sign-in was started for, not to an address its discovery names.
+              host: boltHost,
+              SSOError: undefined,
+              username,
+              password: '',
+              authenticationMethod: SSO,
               attemptSSOLogin: true
             }
           }
         } catch (e) {
-          if (e instanceof Error) {
-            SSOError = e.message
-            authLog(e.message)
-          }
+          // The form opens on single sign-on so that the refusal is shown.
+          discoveryData.authenticationMethod = SSO
+          SSOError = e instanceof Error ? e.message : 'Single sign-on failed.'
+          authLog(SSOError)
         }
       }
 
+      // A callback is completed or refused above; none may wait for a later page start.
+      if (hasSsoCallback()) abandonSsoCallback()
       if (SSOError) {
         discoveryData.SSOError = SSOError
       }

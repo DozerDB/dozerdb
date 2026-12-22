@@ -6,7 +6,7 @@ blocks. Neo4j's documentation is mentioned by manual version and page title and 
 fails on any link to Neo4j's site in this page. -->
 
 <!-- BEGIN GENERATED: version -->
-This page tracks the Neo4j Operations Manual **2026.10** for the DozerDB **2026.10** release line: DozerDB releases built on Neo4j `2026.10.2` (`2026.10.2-<dozerdb-version>`).
+This page tracks the Neo4j Operations Manual **2026.11** for the DozerDB **2026.11** release line: DozerDB releases built on Neo4j `2026.11.0` (`2026.11.0-<dozerdb-version>`).
 <!-- END GENERATED: version -->
 
 DozerDB writes the query log that the Neo4j Operations Manual documents for Neo4j
@@ -28,17 +28,17 @@ title and never linked, so that these pages stay right when Neo4j moves a page.
 
 ## Which Neo4j pages apply
 
-| Neo4j Operations Manual 2026.10 | Applies to DozerDB |
+| Neo4j Operations Manual 2026.11 | Applies to DozerDB |
 | --- | --- |
 | *Query log* under Monitoring › Logging | Yes: the settings, the detail levels and the threshold, the plain-text examples, the JSON fields, the transaction metadata convention. The page calls the log an Enterprise Edition feature; on DozerDB it is free. Where the page leaves a shape open, DozerDB's own shape is on the [compatibility page](query-log-compatibility.md#shapes-dozerdb-defines). |
 | *Logging* under Monitoring, the *Default logging configuration* section | Yes: `server-logs.xml`, the `QueryLogger` logger and the `QueryLog` appender, the rotation at 20 MB keeping 7 files, and the JSON layout switch, are Neo4j's own and unchanged. |
 | *Configuration settings* reference, the `db.logs.query.*` entries | Yes, every one, with Neo4j's default, type, validation and dynamic marking ([settings](#settings)). |
 | *Dynamic settings* under Configuration | Yes: every `db.logs.query.*` setting changes at runtime through `CALL dbms.setConfigValue(...)`, which DozerDB provides ([procedures](../procedures.md)). |
-| *Report* under Tools › neo4j-admin (`neo4j-admin server report`) | Yes for collecting the logs: the report carries `query.log` as it stands. The Enterprise `--obfuscate-query-log` option does not exist. |
+| *Report* under Tools › neo4j-admin (`neo4j-admin server report`) | Partly: the `logs` classifier collects Neo4j Community's logs (`debug.log`, `neo4j.log`, `gc.log`, `http.log`) and not `query.log`, so a report never carries query text. The `--obfuscate-query-log` option and `dbms.admin_report.query_log_obfuscation_enabled` are accepted and change nothing. |
 
 ## Settings
 
-DozerDB reads Neo4j Community's own declarations of the eleven `db.logs.query.*`
+DozerDB reads Neo4j Community's own declarations of the twelve `db.logs.query.*`
 settings and declares none of its own, so a setting has exactly Neo4j's name,
 default, type and validation; an invalid value stops the server at startup with
 Neo4j's usual settings error. Every setting is dynamic: a change through
@@ -59,8 +59,9 @@ does not read; the manual's description is not repeated here.
 | `db.logs.query.transaction.threshold` | `0s` | yes | Compared with how long the transaction had been open, measured at its commit or rollback, at INFO; a rollback caused by a failure is logged whatever the threshold. Ignored at VERBOSE. |
 | `db.logs.query.parameter_logging_enabled` | `true` | yes | false leaves the parameters out of the entry: the plain segment goes with its separator and the JSON key is absent, never an empty {}. |
 | `db.logs.query.max_parameter_length` | `2147483647` | yes | Applied to each parameter value, as the manual says: a value longer than the maximum is cut to that many characters and ... is appended inside the value, a string keeping its closing quote, so the entry still reads as a Cypher map. |
-| `db.logs.query.obfuscate_literals` | `false` | yes | Neo4j's own obfuscation of the query text: Community computes the obfuscated text once per compiled query and caches it with the query, so a change reaches a cached query after CALL db.clearQueryCaches(), as documented; passwords are masked at every setting, and a query that cannot be parsed has its text withheld, as the manual says. Parameter values are not obfuscated by this setting: they are written as they are, except that a password parameter is masked at every setting; to keep parameter values out of the log set `db.logs.query.parameter_logging_enabled=false`. |
-| `db.logs.query.obfuscate_errors` | `false` | yes | The failure reason of a failed-query entry and every statusDescription of its errorInfo become Neo4j's obfuscated status description, and no stack trace follows the entry, in both layouts. |
+| `db.logs.query.obfuscate_literals` | `false` | yes | Neo4j's own obfuscation of the query text: Community computes the obfuscated text once per compiled query and caches it with the query, so a change reaches a cached query after CALL db.clearQueryCaches(), as documented; in a statement that parses, passwords are obfuscated at every setting. Parameter values are not obfuscated by this setting: they are written as they are, except that a password parameter of a statement that parses is obfuscated at every setting; to keep parameter values out of the log set `db.logs.query.parameter_logging_enabled=false`. A statement refused in parsing or semantic analysis has no obfuscated text, and its entry is written fail-closed at every setting: the text is withheld behind a fixed marker, every parameter value is replaced by the obfuscation placeholder with its name kept, and the failure is its GQLSTATUS code and position (see the shapes DozerDB defines). |
+| `db.logs.query.obfuscate_literals_format` | `ASTERISK` | yes | Read from Neo4j's own declaration (introduced in Neo4j 2026.11), so the name, the default and the two values are Neo4j's. ASTERISK writes each obfuscated literal as six asterisks. PARAMETER writes it as a parameter named after the literal's type and its number among that type's literals in the entry (the first string is the parameter OBFUSCATED STRING 1, quoted in backticks), so the logged text still parses; equal literals share one name, which reveals the type of each literal and which literals are equal, as the setting's description warns. The format applies to every literal the query log obfuscates: every literal under `db.logs.query.obfuscate_literals`, and a password at every setting, in a statement that parses; the text of a statement that could not be obfuscated is withheld in either format. A change at runtime applies to the next entry. |
+| `db.logs.query.obfuscate_errors` | `false` | yes | The failure reason of a failed-query entry and every statusDescription of its errorInfo become Neo4j's obfuscated status description, and no stack trace follows the entry, in both layouts. A statement refused in parsing or semantic analysis is written fail-closed whatever this setting: its reason is the GQLSTATUS code and position, with no stack trace. |
 | `db.logs.query.plan_description_enabled` | `false` | yes | Attaches Neo4j's own EXPLAIN rendering of the plan to the end entry: on the lines after the plain line, and as the one JSON string queryPlan. A start entry never carries a plan and a query that failed to compile has none. The placement is DozerDB's (see the shapes DozerDB defines). |
 | `db.logs.query.early_raw_logging_enabled` | `false` | yes | Moves the start entry to the moment the query is received, before parsing and obfuscation, so a query that hangs or fails in parsing is still recorded, with its raw text and parameters (a password literal in clear, as the manual says of the setting); the end entry of the same query follows the obfuscation settings as always, and `db.logs.query.parameter_logging_enabled` and `db.logs.query.max_parameter_length` still apply. The early start entry's shape is DozerDB's (see the shapes DozerDB defines). |
 | `db.logs.query.annotation_data_format` | `JSON` | yes | Applies to the JSON layout only, as documented: CYPHER writes the annotation data as the Cypher-map string, JSON as an object, FLAT_JSON as an object whose nested maps are folded into dotted keys; keys are sorted in every format, and the plain line is always the Cypher map. JSON is the default of this line; Neo4j 5.26 defaults to CYPHER. |
@@ -73,9 +74,25 @@ end entries of slow queries, or `OFF` to write none; a failed query is logged at
 `INFO` whatever the threshold. Where the log must not carry data values, set
 `db.logs.query.obfuscate_literals=true` for the literals in the query text and
 `db.logs.query.parameter_logging_enabled=false` for the parameter values, which
-`obfuscate_literals` leaves as they are (only a password parameter is masked), and
+`obfuscate_literals` leaves as they are (only a password parameter is
+obfuscated), and
 `db.logs.query.obfuscate_errors=true` for the failure messages, as the manual
-recommends for production.
+recommends for production. `db.logs.query.obfuscate_literals_format=PARAMETER`
+writes each obfuscated literal as a typed parameter so that the logged query still
+parses, at the cost the setting's description names: the type of each literal
+and which literals are equal show.
+
+A statement that Neo4j refuses in parsing or semantic analysis (a mistyped
+`CREATE USER ... SET PASSWORD`, for instance) has no obfuscated text, because
+Neo4j has not yet found which of its parts are passwords or other secrets. Its
+entry is written fail-closed at every setting: the text is
+`<query text withheld: the statement could not be obfuscated>`, every parameter
+value is `'******'` with its name kept, and the failure reason is the GQLSTATUS
+code, the code's standard description and the position, for example
+`42001: error: syntax error or access rule violation - invalid syntax (line 1, column 50, offset 49)`,
+with no stack trace. The client still receives Neo4j's full error message. Only
+the early start entry of `db.logs.query.early_raw_logging_enabled` still carries
+the raw text, as that setting is documented to do.
 
 ## The JSON layout
 
@@ -131,7 +148,7 @@ docker run --name dozerdb -p 7474:7474 -p 7687:7687 \
   -e NEO4J_AUTH=neo4j/your-password \
   -e NEO4J_db_logs_query_enabled=INFO -e NEO4J_db_logs_query_threshold=500ms \
   -v "$HOME/dozerdb/logs:/logs" \
-  graphstack/dozerdb:2026.10.1-1.2.0
+  graphstack/dozerdb:2026.11.0-2.0.0
 tail -f "$HOME/dozerdb/logs/query.log"
 ```
 
@@ -149,7 +166,7 @@ ordinary queries pays a fraction of that, since the flush is paid once per entry
 
 If the query log costs you throughput, edit the `QueryLog` appender in
 `conf/server-logs.xml` (the file the *Default logging configuration* section of
-the Operations Manual 2026.10 describes) in two places and restart the server:
+the Operations Manual 2026.11 describes) in two places and restart the server:
 add `immediateFlush="false"` to the `RollingRandomAccessFile`, and put a Log4j
 `Async` appender in front of it, pointing the `QueryLogger` logger at the `Async`
 appender instead. In the same measurement this configuration served 2 % fewer
@@ -198,6 +215,12 @@ its tier, and shows each shape with an example line.
 - A failed query is written at the Log4j level `ERROR`, the reason last and the
   stack trace on the lines after, whatever the threshold
   ([details](query-log-compatibility.md#failed-query-entry)).
+- A statement refused in parsing or semantic analysis is written fail-closed at
+  every setting: its text withheld behind a fixed marker, every parameter value
+  replaced by the obfuscation placeholder, its failure as the GQLSTATUS code and
+  position, and no stack trace.
+  The manual withholds the text only under `db.logs.query.obfuscate_literals`
+  ([details](query-log-compatibility.md#entry-of-a-statement-that-could-not-be-obfuscated)).
 - A transaction entry's plain-text line is DozerDB's, and a rollback caused by a
   failure is written at `ERROR` like a failed query
   ([details](query-log-compatibility.md#transaction-entries)).
@@ -210,10 +233,15 @@ its tier, and shows each shape with an example line.
   switches the log off: a fallback entry at `ERROR` names the query id and the
   exception in `query.log` itself
   ([details](query-log-compatibility.md#fallback-entry)).
+- A user name is written with the characters that change how a line reads (C1
+  controls, the line and paragraph separators, bidirectional controls) as
+  `\uXXXX`, so a name from an identity provider cannot split or reorder a line
+  ([details](query-log-compatibility.md#user-names)).
 - `db.logs.query.annotation_data_as_json_enabled`, deprecated in Neo4j 5 and
   removed in the 2026 line, is not read; use
   `db.logs.query.annotation_data_format`.
-- `neo4j-admin server report` collects `query.log` as it stands, with the other
-  logs; the Enterprise `--obfuscate-query-log` option does not exist.
+- `neo4j-admin server report` does not collect `query.log`: its `logs` classifier
+  collects Neo4j Community's own logs only, so `--obfuscate-query-log` and
+  `dbms.admin_report.query_log_obfuscation_enabled` change nothing.
 - `dbms.setConfigValue` is DozerDB's own implementation of Neo4j's procedure
   ([procedures](../procedures.md)).

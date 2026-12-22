@@ -5,30 +5,51 @@
 # that name a release: its distribution version is <neo4j_tag>-<dozerdb_version>. The gate fails when they
 # disagree, so update them together.
 line = "calendar"                         # calendar (main) or lts (an lts/<series> branch)
-neo4j_tag = "2026.10.2"
-dozerdb_version = "1.2.1"                 # DozerDB's own MAJOR.MINOR.PATCH; a Neo4j upgrade alone never moves it
-image = "graphstack/dozerdb:2026.10.2-1.2.1"  # the published image of this release, tagged with the distribution version; the gate tests it with --published
+neo4j_tag = "2026.11.0"
+dozerdb_version = "2.0.0"                 # DozerDB's own MAJOR.MINOR.PATCH; a Neo4j upgrade alone never moves it
+image = "graphstack/dozerdb:2026.11.0-2.0.0"  # the published image of this release, tagged with the distribution version; the gate tests it with --published
 # The floating Neo4j major.minor tag this line moves on publication (the calendar line also moves latest); declared,
 # never parsed from neo4j_tag.
-docker_series = "2026.10"
+docker_series = "2026.11"
 # The latest local build of this line, the image the gate and the check scripts test by default. Every local build
 # (scripts/docker-build.py) is tagged with it and with dozerdb:<distribution version>-local, so the builds of the
 # calendar and LTS lines sit side by side on one machine.
 local_image = "dozerdb:calendar-local"
 # The Open GDS version the image installs from NEO4J_PLUGINS for this Neo4j version, as registered in
 # https://dist.dozerdb.org/plugins/open-gds/versions.json; the docker-plugins check requires gds.version() to be it.
-gds_version = "2026.10.2"
+gds_version = "2026.11.0"
+# The oldest Java runtime the image may ship: the first Eclipse Temurin 21 release with the fix for CVE-2026-114938
+# (OpenJDK Vulnerability Advisory 2026/11/17). The java-runtime check fails an image whose runtime is older, of
+# another Java feature release, an early-access or other non-GA build, or not an Eclipse Temurin build;
+# raise it when a later Java security update becomes the line's requirement.
+java_minimum = "21.0.13.1+2"
+# Whether this line requires the enterprise-security acceptance (the checks scripts/release_checks.py marks as
+# security rows). With true, a security row switched off below fails the run instead of being skipped, and a
+# security row that skips any of its probes fails.
+security_acceptance = true
 
-# Every check the gate runs: true runs it, false reports it as SKIP and does not fail the run.
+# Every check the gate runs: true runs it, false reports it as SKIP and does not fail the run (a security row
+# switched off fails it while security_acceptance is true).
 # The metrics checks (metrics, stack-metrics) stay false on a line that does not emit metrics yet.
 [checks]
 jars = true                 # scripts/check-jars.py: JAR contents, notices and service files
+java-runtime = true         # scripts/java-runtime-check.py: a Temurin GA runtime, java_minimum or newer
 smoke-plugin = true         # scripts/smoke.py plugin
 smoke-distribution = true   # scripts/smoke.py distribution
 smoke-docker = true         # scripts/smoke.py docker
 metrics = true              # scripts/metrics-check.py: every delivery form with a real Prometheus
 query-log = true            # scripts/query-log-check.py: the query log on every delivery form against the field inventory
+secure-connectors = true    # authenticated TLS, connector restrictions and provider trust
+recovery = true             # scripts/recovery-check.py: backup and restore keep policy, evidence and denials; hardened image
 docker-plugins = true       # scripts/docker-plugins.py: APOC and Open GDS (at gds_version) from NEO4J_PLUGINS
+plugin-authorization = true # scripts/plugin-authorization-check.py: installed APOC and Open GDS keep a limited user's rights
+sso-quickstart = true       # scripts/sso-quickstart-check.py: the published Keycloak demo (docker/keycloak-sso)
+outgoing-traffic = true     # scripts/outgoing-traffic-check.py: no telemetry from the server or Browser
+oidc-fixture = true         # isolated provider issuance, trusted Browser and authenticated native policy
+oidc-java = true            # scripts/oidc-java-check.py: independent Java driver with a Keycloak access token
+oidc-browser = true         # scripts/oidc-browser-check.py: packaged Browser PKCE sign-in and session lifecycle
+oidc-http = true            # scripts/oidc-http-check.py: bearer admission over the HTTP API and the Query API
+oidc-lifecycle = true       # scripts/oidc-lifecycle-check.py: revocation, expiry and driver renewal against Keycloak
 stack-metrics = true        # the stack's Prometheus scrapes DozerDB and its Graphite receives from it
 cypher-flow = true          # scripts/cypher-flow.py against the stack's DozerDB
 browser-flow = true         # scripts/browser-flow.mjs against the stack's DozerDB, headless Chromium

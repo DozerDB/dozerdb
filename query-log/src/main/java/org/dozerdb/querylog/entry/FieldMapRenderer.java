@@ -50,8 +50,8 @@ public final class FieldMapRenderer {
         fields.put("pageFaults", entry.pageFaults());
         putIfPresent(fields, "source", entry.source());
         putIfPresent(fields, "database", entry.database());
-        putIfPresent(fields, "executingUser", entry.executingUser());
-        putIfPresent(fields, "authenticatedUser", entry.authenticatedUser());
+        putIfPresent(fields, "executingUser", Rendering.name(entry.executingUser()));
+        putIfPresent(fields, "authenticatedUser", Rendering.name(entry.authenticatedUser()));
         putIfPresent(fields, "query", entry.queryText());
         putIfPresent(fields, "queryParameters", entry.parameters());
         putIfPresent(fields, "runtime", entry.runtime());

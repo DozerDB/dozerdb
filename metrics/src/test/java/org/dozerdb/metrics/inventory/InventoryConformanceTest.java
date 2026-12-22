@@ -188,7 +188,7 @@ class InventoryConformanceTest {
                 Tier.COMPATIBLE,
                 "",
                 FormatProvenance.COMMUNITY_SOURCE,
-                "https://neo4j.com/docs/operations-manual/2026.10/monitoring/metrics/reference/#a-section",
+                "https://neo4j.com/docs/operations-manual/2026.11/monitoring/metrics/reference/#a-section",
                 false,
                 TypeRule.DOCUMENTED,
                 "");

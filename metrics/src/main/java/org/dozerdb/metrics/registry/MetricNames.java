@@ -11,7 +11,7 @@ package org.dozerdb.metrics.registry;
 
 /**
  * Neo4j's metric naming: a global metric is {@code <prefix>.dbms.<metric>}, a database metric is
- * {@code <prefix>.database.<db>.<metric>} (Operations Manual 2026.10, metrics reference). These full names are
+ * {@code <prefix>.database.<db>.<metric>} (Operations Manual 2026.11, metrics reference). These full names are
  * what the filters match, what the JMX object names carry and what every exporter emits.
  */
 public final class MetricNames {

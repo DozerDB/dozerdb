@@ -18,6 +18,8 @@ import org.neo4j.dbms.api.DatabaseManagementException;
 import org.neo4j.dbms.api.DatabaseManagementHelper;
 import org.neo4j.dbms.api.DatabaseNotFoundHelper;
 import org.neo4j.dbms.systemgraph.TopologyGraphDbmsModel;
+import org.neo4j.kernel.database.NamedDatabaseId;
+import org.neo4j.kernel.database.NormalizedDatabaseName;
 import org.neo4j.kernel.lifecycle.Lifecycle;
 import org.neo4j.kernel.lifecycle.LifecycleAdapter;
 import org.neo4j.logging.Log;
@@ -61,7 +63,8 @@ public final class MultiDatabaseLifecycleService {
             final LogProvider logProvider) {
         this.multiDatabaseManager = multiDatabaseManager;
         this.databaseRepository = databaseRepository;
-        this.defaultGdbName = defaultGdbName;
+        // Normalised as the system graph holds it; the setting may be written in another case.
+        this.defaultGdbName = new NormalizedDatabaseName(defaultGdbName).name();
         this.log = logProvider.getLog(getClass());
     }
 
@@ -139,6 +142,9 @@ public final class MultiDatabaseLifecycleService {
                     "Default Graph Database Initialization failure. The databaseId with ID: " + defaultDatabaseId
                             + " already exists.");
         }
+        // The default database's name may be one a dropped database left files under; they are deleted first, and
+        // the server does not start while they cannot be.
+        multiDatabaseManager.completePendingDrops();
         final var context = multiDatabaseManager.createDatabase(defaultDatabaseId);
         multiDatabaseManager.startDatabase(context);
     }
@@ -147,10 +153,21 @@ public final class MultiDatabaseLifecycleService {
      * Starts all non-system, non-default databases. ONLINE databases are created and started;
      * OFFLINE databases are registered in the repository but not started.
      *
+     * <p>Before any is opened, the files of databases whose drop committed but did not finish are
+     * deleted. A database whose name still has such files is not opened; the others are.</p>
+     *
      * <p>Note: In the future, this method should check whether a database is already started
      * before attempting to start it, similar to {@link #initDefaultDatabase()}.</p>
      */
     private synchronized void startOtherDatabases() {
+        // --- Finish committed drops ---
+        try {
+            multiDatabaseManager.completePendingDrops();
+        } catch (Exception e) {
+            // Creating a database reads the same record and refuses while it cannot be read.
+            log.error("An error occurred trying to delete the files of dropped databases.", e);
+        }
+
         // --- Start ONLINE databases ---
         try {
             multiDatabaseManager
@@ -158,8 +175,7 @@ public final class MultiDatabaseLifecycleService {
                     .forEach(namedDatabaseId -> {
                         if (!namedDatabaseId.isSystemDatabase()
                                 && !namedDatabaseId.name().equals(defaultGdbName)) {
-                            final var context = multiDatabaseManager.createDatabase(namedDatabaseId);
-                            multiDatabaseManager.startDatabase(context);
+                            open(namedDatabaseId, true);
                         }
                     });
         } catch (Exception e) {
@@ -173,11 +189,21 @@ public final class MultiDatabaseLifecycleService {
                     .forEach(namedDatabaseId -> {
                         if (!namedDatabaseId.isSystemDatabase()
                                 && !namedDatabaseId.name().equals(defaultGdbName)) {
-                            multiDatabaseManager.createDatabase(namedDatabaseId);
+                            open(namedDatabaseId, false);
                         }
                     });
         } catch (Exception e) {
             log.error("An error occurred trying to register OFFLINE databases.", e);
+        }
+    }
+
+    /** Creates one database and starts it if asked; a database that cannot be created does not stop the others. */
+    private void open(final NamedDatabaseId namedDatabaseId, final boolean start) {
+        try {
+            final var context = multiDatabaseManager.createDatabase(namedDatabaseId);
+            if (start) multiDatabaseManager.startDatabase(context);
+        } catch (Exception e) {
+            log.error("Database '" + namedDatabaseId.name() + "' could not be opened.", e);
         }
     }
 
@@ -199,8 +225,9 @@ public final class MultiDatabaseLifecycleService {
     /**
      * Lifecycle adapter that stops all databases on shutdown.
      *
-     * <p>Stops the default database first, then iterates over all remaining non-system,
-     * non-default databases, and finally stops the system database last.</p>
+     * <p>Stops the default database first, then every other database, and the system database last: Neo4j
+     * stops the default database and then the system database, and until the system database stops, the
+     * databases it describes are still running.</p>
      */
     private class AllDatabaseStopper extends LifecycleAdapter {
         @Override
@@ -208,16 +235,16 @@ public final class MultiDatabaseLifecycleService {
             final var standaloneDatabaseContext = getDefaultDatabaseContext();
             standaloneDatabaseContext.ifPresent(multiDatabaseManager::stopDatabase);
 
-            final StandaloneDatabaseContext systemContext = getSystemDatabaseContext();
-            multiDatabaseManager.stopDatabase(systemContext);
-
-            // Stop all remaining databases except system and default (already stopped above)
+            // Every remaining database except the default one (stopped above) and the system database (below)
             databaseRepository.registeredDatabases().forEach((namedDatabaseId, databaseContext) -> {
                 if (!namedDatabaseId.isSystemDatabase()
                         && !namedDatabaseId.name().equals(defaultGdbName)) {
                     multiDatabaseManager.stopDatabase(databaseContext);
                 }
             });
+
+            final StandaloneDatabaseContext systemContext = getSystemDatabaseContext();
+            multiDatabaseManager.stopDatabase(systemContext);
 
             executeAll(
                     () -> standaloneDatabaseContext.ifPresent(this::throwIfUnableToStop),

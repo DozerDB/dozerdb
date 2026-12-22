@@ -63,6 +63,7 @@ All the available options for `--env` are:
 ```
 server=3.5|4.0|4.1|4.2|4.3 (default 4.3)
 edition=enterprise|community|aura (default enterprise)
+composite-and-aliases=true|false (default false: DozerDB has no composite databases or aliases)
 browser-password=<your-pw> (default 'newpassword')
 include-import-tests=true|false (default false)
 bolt-url=<bolt url excluding the protocol> (default localhost:7687)

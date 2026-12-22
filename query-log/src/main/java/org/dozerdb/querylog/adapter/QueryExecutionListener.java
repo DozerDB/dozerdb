@@ -23,7 +23,7 @@ import org.neo4j.kernel.impl.query.QueryExecutionMonitor;
  * two end events to the extension. Neo4j announces a start twice: {@code startProcessing} when the query is received,
  * before any parsing, when only the raw text and parameters exist, and {@code startExecution} once the query is parsed
  * and obfuscated. Both are forwarded with their own source, the raw copy or the obfuscated copy, and the policy writes
- * the start entry at exactly one of them: the parsed one by default, so that the text is masked, or the received one
+ * the start entry at exactly one of them: the parsed one by default, so the text is obfuscated, or the received one
  * under {@code db.logs.query.early_raw_logging_enabled}, so that a query that hangs or fails in parsing is recorded.
  * {@code startProcessing} is the only event that precedes the obfuscator (watchlist). End entries come from
  * {@code endSuccess} and {@code endFailure} only;

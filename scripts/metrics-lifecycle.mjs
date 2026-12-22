@@ -8,6 +8,7 @@
 // the fixture's description and in both modules.
 import { readFileSync } from 'node:fs';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { requestLimitSeconds } from './wait_limit.mjs';
 
 const DATABASE = '${database}';
 const EXPECTATIONS = ['present', 'increased', 'absent'];
@@ -208,11 +209,15 @@ const answerText = (data) => (data !== null && data !== undefined ? answer(data)
  * Prometheus rejects the query and with anything else when it cannot be asked. Each assertion is polled every half
  * scrape interval until it is met or timeoutScrapeIntervals scrape intervals have passed. */
 export class Lifecycle {
-  constructor(fixture, database, query, scrapeInterval, { clock = () => performance.now() / 1000, wait = sleep } = {}) {
+  constructor(fixture, database, query, scrapeInterval,
+              { clock = () => performance.now() / 1000, wait = sleep, minimum = 0 } = {}) {
     this.fixture = fixture;
     this.database = database;
     this.query = query;
-    this.timeout = fixture.timeoutScrapeIntervals * scrapeInterval;
+    // Never shorter than minimum: a flow passes the wait limit (scripts/wait_limit.mjs), so a few fast scrapes do
+    // not shorten the wait on a loaded host.
+    this.scrapeBound = fixture.timeoutScrapeIntervals * scrapeInterval;
+    this.timeout = Math.max(this.scrapeBound, minimum);
     this.interval = scrapeInterval / 2;
     this.clock = clock;
     this.wait = (seconds) => wait(seconds * 1000);
@@ -251,7 +256,8 @@ export class Lifecycle {
       if (remaining <= 0) {
         const waited = ` within ${formatLikePythonG(this.timeout)} s ` +
           `(${formatLikePythonG(this.fixture.timeoutScrapeIntervals)} scrape intervals ` +
-          `of ${formatLikePythonG(this.interval * 2)} s)`;
+          `of ${formatLikePythonG(this.interval * 2)} s` +
+          `${this.timeout === this.scrapeBound ? '' : ', or the wait limit'})`;
         if (error !== null) {
           return [data, `${waited}: Prometheus could not be asked ${query}: ${errorMessageWithCause(error)}`];
         }
@@ -339,7 +345,7 @@ export function interpret(status, body) {
 }
 
 /** Status and body of a GET, an error status included. */
-async function http(url, timeoutMs = 10000) {
+async function http(url, timeoutMs = requestLimitSeconds() * 1000) {
   const response = await fetch(url, { signal: AbortSignal.timeout(timeoutMs) });
   return [response.status, await response.text()];
 }

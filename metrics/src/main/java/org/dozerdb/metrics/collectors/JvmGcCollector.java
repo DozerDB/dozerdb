@@ -15,7 +15,7 @@ import java.util.List;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * GC metrics (Operations Manual 2026.10, "GC metrics"): {@code vm.gc.time.<gc>} (accumulated collection time in
+ * GC metrics (Operations Manual 2026.11, "GC metrics"): {@code vm.gc.time.<gc>} (accumulated collection time in
  * milliseconds) and {@code vm.gc.count.<gc>} (collections so far), one pair per {@link GarbageCollectorMXBean} of the
  * JVM, global. Both are documented counters whose values the JVM already accumulates, so they are counters read at
  * report time; {@code <gc>} is the collector's MXBean name as {@link JvmInstanceNames} spells it.

@@ -18,7 +18,11 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 
-import { isAura, isEnterpriseEdition } from '../support/utils'
+import {
+  isAura,
+  isEnterpriseEdition,
+  supportsCompositeAndAliases
+} from '../support/utils'
 
 /* global Cypress, cy, expect, before */
 
@@ -41,6 +45,22 @@ describe('Multi database', () => {
     cy.visit(Cypress.config('url')).title().should('include', 'Neo4j Browser')
     cy.wait(3000)
     cy.ensureConnection()
+    if (isEnterpriseEdition()) {
+      // A stopped run of this or another spec can leave these behind, and the tests count databases.
+      cy.executeCommand(':use system')
+      const leftovers = [
+        'test1',
+        'test2',
+        'compdb1',
+        'compdb2',
+        '`name-with-dash`',
+        'sidebartest'
+      ]
+      leftovers.forEach(name =>
+        cy.executeCommand(`DROP DATABASE ${name} IF EXISTS`)
+      )
+      cy.executeCommand(':use neo4j')
+    }
   })
 
   if (Cypress.config('serverVersion') >= 4.1) {
@@ -145,7 +165,11 @@ describe('Multi database', () => {
     })
 
     if (isEnterpriseEdition()) {
-      if (Cypress.config('serverVersion') >= 4.4 && !isAura()) {
+      if (
+        Cypress.config('serverVersion') >= 4.4 &&
+        !isAura() &&
+        supportsCompositeAndAliases()
+      ) {
         it('lists aliases with :dbs command', () => {
           const password = Cypress.config('password')
           cy.connect('neo4j', password)

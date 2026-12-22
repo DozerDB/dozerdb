@@ -20,8 +20,6 @@ import java.net.ServerSocket;
 import java.net.http.HttpResponse;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
@@ -30,6 +28,7 @@ import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.regex.Pattern;
 import javax.management.ObjectName;
+import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.PrometheusScrapes;
@@ -219,11 +218,8 @@ class PrometheusEndpointIT {
         try (ServerSocket rebound = new ServerSocket(ownPort, 1, InetAddress.getByName("localhost"))) {
             assertThat(rebound.isBound()).as("the port is released").isTrue();
         }
-        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
-        while (threadsNamed(PrometheusExporter.THREAD_NAME) > threadsBefore
-                && Instant.now().isBefore(deadline)) {
-            Thread.onSpinWait();
-        }
+        Await.until(
+                "the request thread has ended", () -> threadsNamed(PrometheusExporter.THREAD_NAME) <= threadsBefore);
         assertThat(threadsNamed(PrometheusExporter.THREAD_NAME))
                 .as("the request thread has ended")
                 .isEqualTo(threadsBefore);

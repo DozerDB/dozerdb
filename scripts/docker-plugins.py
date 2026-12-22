@@ -77,14 +77,16 @@ def run(image, plugins, gds_version=None, apoc_version=None):
     return failures
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument('--image', help="the image to check (default: the line manifest's local_image)")
     parser.add_argument('--gds-version', help='Expected gds.version()')
     parser.add_argument('--apoc-version', help='Expected apoc.version()')
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     image = release_line.default_image(args.image)
     failures = sum((run(image, plugins, args.gds_version, args.apoc_version) for plugins in RUNS), [])
+    # Every container's log directory goes with a passing run; a failed run keeps and names them.
+    smoke.release_scratch(not failures)
     print('RESULT', 'PASS' if not failures else f'FAIL ({len(failures)} checks)')
     return 1 if failures else 0
 

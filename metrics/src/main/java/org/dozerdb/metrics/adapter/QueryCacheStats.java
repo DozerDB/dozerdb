@@ -13,7 +13,7 @@ package org.dozerdb.metrics.adapter;
  * One database's Cypher query cache statistics as the Cypher collector reads them: Neo4j's own counters, read at
  * report time through the Java interfaces the Cypher engine satisfies per database ({@code QueryCacheStatistics} and
  * one {@code CacheMetrics} per cache kind). The Scala cache tracers behind them are never named. The cache kinds are
- * the five the Operations Manual 2026.10 documents, spelled as Neo4j's {@code metricsPerCacheKind()} keys them at
+ * the five the Operations Manual 2026.11 documents, spelled as Neo4j's {@code metricsPerCacheKind()} keys them at
  * 2026.10.0: {@code preparser}, {@code ast}, {@code logical_plan}, {@code execution_plan} and
  * {@code executable_query}. A database whose statistics are not satisfied (one without a Cypher engine) reads zero
  * for everything until they are.

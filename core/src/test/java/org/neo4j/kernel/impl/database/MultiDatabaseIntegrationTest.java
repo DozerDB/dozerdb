@@ -15,6 +15,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.*;
 import org.neo4j.configuration.connectors.BoltConnector;
 import org.neo4j.graphdb.GraphDatabaseService;
@@ -79,10 +80,10 @@ class MultiDatabaseIntegrationTest {
         executeOnSystemDb("CREATE DATABASE test2");
 
         // --- Wait for each database to become available ---
-        final GraphDatabaseService test1 = waitForDatabase("test1", 10_000L);
+        final GraphDatabaseService test1 = waitForDatabase("test1", WaitLimit.MILLIS);
         assertNotNull(test1, "test1 database should be available after creation");
 
-        final GraphDatabaseService test2 = waitForDatabase("test2", 10_000L);
+        final GraphDatabaseService test2 = waitForDatabase("test2", WaitLimit.MILLIS);
         assertNotNull(test2, "test2 database should be available after creation");
     }
 
@@ -195,7 +196,7 @@ class MultiDatabaseIntegrationTest {
         assertStatus("test1", "offline", "offline");
 
         executeOnSystemDb("START DATABASE test1");
-        waitForDatabase("test1", 30_000);
+        waitForDatabase("test1", WaitLimit.MILLIS);
         assertStatus("test1", "online", "online");
     }
 
@@ -226,36 +227,67 @@ class MultiDatabaseIntegrationTest {
         assertTrue(dbNames.contains("system"), "system should still exist after DROP");
     }
 
+    /**
+     * STOP, DROP and ALTER DATABASE of a name that never existed answer Neo4j's client error for an administration
+     * command on a missing database, and DROP ... IF EXISTS of one does nothing.
+     */
+    @Test
+    @Order(8)
+    void commandsOnADatabaseThatDoesNotExistAnswerNotFound() {
+        assertNotFound("STOP DATABASE neverCreated", "stop");
+        assertNotFound("DROP DATABASE neverCreated", "delete");
+        assertNotFound("ALTER DATABASE neverCreated SET ACCESS READ ONLY", "alter");
+        executeOnSystemDb("DROP DATABASE neverCreated IF EXISTS");
+    }
+
+    /** CREATE OR REPLACE DATABASE of a name that does not exist creates the database, as in Neo4j. */
+    @Test
+    @Order(9)
+    void createOrReplaceCreatesADatabaseThatDoesNotExist() {
+        executeOnSystemDb("CREATE OR REPLACE DATABASE replaced");
+        assertStatus("replaced", "online", "online");
+        executeOnSystemDb("DROP DATABASE replaced");
+    }
+
     // --- Helper Methods ---
 
     /**
      * Polls {@code SHOW DATABASES} until the named database reports the expected requested and
-     * current status, failing after a short timeout.
+     * current status, failing at the wait limit.
      */
     private static void assertStatus(final String dbName, final String requested, final String current) {
-        final long deadline = System.currentTimeMillis() + 30_000;
-        Map<String, Object> last = Map.of();
-        while (System.currentTimeMillis() < deadline) {
-            try (final Transaction tx = systemDb.beginTx()) {
-                final Result result = tx.execute(
-                        "SHOW DATABASES YIELD name, requestedStatus, currentStatus WHERE name = $name RETURN *",
-                        Map.of("name", dbName));
-                if (result.hasNext()) {
-                    last = result.next();
-                }
-                tx.commit();
-            }
-            if (requested.equals(last.get("requestedStatus")) && current.equals(last.get("currentStatus"))) {
-                return;
-            }
-            try {
-                Thread.sleep(200);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new RuntimeException(e);
-            }
-        }
-        fail("Expected " + dbName + " requestedStatus=" + requested + " currentStatus=" + current + " but got " + last);
+        final var last = new java.util.concurrent.atomic.AtomicReference<Map<String, Object>>(Map.of());
+        WaitLimit.until(
+                dbName + " has requestedStatus=" + requested + " currentStatus=" + current,
+                () -> {
+                    try (final Transaction tx = systemDb.beginTx()) {
+                        final Result result = tx.execute(
+                                "SHOW DATABASES YIELD name, requestedStatus, currentStatus WHERE name = $name RETURN *",
+                                Map.of("name", dbName));
+                        if (result.hasNext()) {
+                            last.set(result.next());
+                        }
+                        tx.commit();
+                    }
+                    return requested.equals(last.get().get("requestedStatus"))
+                            && current.equals(last.get().get("currentStatus"));
+                },
+                () -> "got " + last.get());
+    }
+
+    /** Runs {@code command} on the system database and requires Neo4j's DatabaseNotFound for {@code action}. */
+    private static void assertNotFound(final String command, final String action) {
+        final var failure = assertThrows(RuntimeException.class, () -> executeOnSystemDb(command));
+        String code = null;
+        for (Throwable cause = failure; cause != null && code == null; cause = cause.getCause())
+            if (cause instanceof org.neo4j.kernel.api.exceptions.Status.HasStatus status)
+                code = status.status().code().serialize();
+        assertEquals("Neo.ClientError.Database.DatabaseNotFound", code, command + ": " + failure);
+        final String expected =
+                "Failed to " + action + " the specified database 'neverCreated': Database does not exist.";
+        final var messages = new java.util.ArrayList<String>();
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) messages.add(cause.getMessage());
+        assertTrue(messages.contains(expected), command + ": expected \"" + expected + "\" among " + messages);
     }
 
     /**

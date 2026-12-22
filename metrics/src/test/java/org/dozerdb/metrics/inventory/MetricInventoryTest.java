@@ -26,14 +26,14 @@ import org.dozerdb.metrics.inventory.InventoryEntry.TypeRule;
 import org.junit.jupiter.api.Test;
 
 /**
- * The shipped inventory against the Operations Manual 2026.10 metrics reference, counted section by section from
+ * The shipped inventory against the Operations Manual 2026.11 metrics reference, counted section by section from
  * the page: all 236 documented metrics in the page's sections and order, the 44 clustering metrics Not applicable, the deprecated flags, and the tiers
  * as they stand. A collector that starts emitting rows changes {@link #COMPATIBLE} here and nothing else.
  */
 class MetricInventoryTest {
 
     private static final String REFERENCE_PAGE =
-            "https://neo4j.com/docs/operations-manual/2026.10/monitoring/metrics/reference/";
+            "https://neo4j.com/docs/operations-manual/2026.11/monitoring/metrics/reference/";
 
     /** Section, its anchor on the reference page and its number of metrics, in page order. */
     private static final Map<String, Section> SECTIONS = sections(

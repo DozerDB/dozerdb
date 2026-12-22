@@ -73,7 +73,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
       </span>
       in the code editor.
       <div
-        class="sc-cHzqoD kaPDph"
+        class="sc-hZpJaK dokxiA"
       >
         <div
           class="sc-dJjYzT gNzWMg"
@@ -82,10 +82,10 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
         </div>
       </div>
       <div
-        class="sc-tAExr gRNbqr"
+        class="sc-bUbRBg djiqsX"
       >
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuideintro"
         >
           <span
@@ -95,7 +95,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             intro
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Navigating Neo4j Browser
@@ -103,7 +103,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuideconcepts"
         >
           <span
@@ -113,7 +113,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             concepts
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Property graph model concepts
@@ -121,7 +121,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidecypher"
         >
           <span
@@ -131,7 +131,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             cypher
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Cypher basics - create, match, delete
@@ -139,7 +139,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidemovie-graph"
         >
           <span
@@ -149,7 +149,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             movie-graph
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Queries and recommendations with Cypher - movie use case}
@@ -157,7 +157,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidenorthwind-graph"
         >
           <span
@@ -167,7 +167,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             northwind-graph
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Translate and import relation data into graph
@@ -176,7 +176,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
         </li>
       </div>
       <div
-        class="sc-cHzqoD kaPDph"
+        class="sc-hZpJaK dokxiA"
       >
         <div
           class="sc-dJjYzT gNzWMg"
@@ -186,10 +186,10 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
         </div>
       </div>
       <div
-        class="sc-tAExr gRNbqr"
+        class="sc-bUbRBg djiqsX"
       >
         <li
-          class="sc-dkQkyq kFarBZ"
+          class="sc-gGPzkF griObV"
         >
           <span
             class="sc-iwjdpV iBEmuZ remove-play-icon"
@@ -198,7 +198,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
             Title
           </span>
           <span
-            class="sc-gGPzkF btuKGg"
+            class="sc-JkixQ bhaRrC"
             data-testid="removeGuideidentifier"
           >
             <i
@@ -209,7 +209,7 @@ exports[`GuideDrawer renders list view including Remote Guides list 1`] = `
         </li>
       </div>
       <div
-        class="sc-JkixQ bmEYPU"
+        class="sc-cHzqoD fCiebu"
       >
         <a
           class="sc-bBHxTw hCOgTk"
@@ -253,7 +253,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
       </span>
       in the code editor.
       <div
-        class="sc-cHzqoD kaPDph"
+        class="sc-hZpJaK dokxiA"
       >
         <div
           class="sc-dJjYzT gNzWMg"
@@ -262,10 +262,10 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
         </div>
       </div>
       <div
-        class="sc-tAExr gRNbqr"
+        class="sc-bUbRBg djiqsX"
       >
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuideintro"
         >
           <span
@@ -275,7 +275,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
             intro
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Navigating Neo4j Browser
@@ -283,7 +283,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuideconcepts"
         >
           <span
@@ -293,7 +293,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
             concepts
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Property graph model concepts
@@ -301,7 +301,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidecypher"
         >
           <span
@@ -311,7 +311,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
             cypher
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Cypher basics - create, match, delete
@@ -319,7 +319,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidemovie-graph"
         >
           <span
@@ -329,7 +329,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
             movie-graph
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Queries and recommendations with Cypher - movie use case}
@@ -337,7 +337,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
           </div>
         </li>
         <li
-          class="sc-hZpJaK cQWycM"
+          class="sc-dSfdvi gfzFFQ"
           data-testid="builtInGuidenorthwind-graph"
         >
           <span
@@ -347,7 +347,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
             northwind-graph
           </span>
           <div
-            class="sc-cHzqoD kDRAfT"
+            class="sc-hZpJaK ekUeUG"
           >
              
             Translate and import relation data into graph
@@ -356,7 +356,7 @@ exports[`GuideDrawer renders list view without Remote Guides 1`] = `
         </li>
       </div>
       <div
-        class="sc-JkixQ bmEYPU"
+        class="sc-cHzqoD fCiebu"
       >
         <a
           class="sc-bBHxTw hCOgTk"

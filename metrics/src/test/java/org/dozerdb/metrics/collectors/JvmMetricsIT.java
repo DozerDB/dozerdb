@@ -31,6 +31,7 @@ import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.settings.MetricsSettings;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -41,7 +42,7 @@ import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The JVM metrics beyond the heap (Operations Manual 2026.10, "GC metrics", "JVM memory buffers metrics", "JVM
+ * The JVM metrics beyond the heap (Operations Manual 2026.11, "GC metrics", "JVM memory buffers metrics", "JVM
  * memory pools metrics", "JVM threads metrics", "JVM file descriptor metrics", "CPU usage metrics", "JVM pause time
  * metrics") as an administrator observes them through {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.dbms.vm.…")}.
  * Each test provokes the JVM event (a garbage collection, an allocation, threads, open files) and reads the metric
@@ -175,7 +176,7 @@ class JvmMetricsIT {
             threads.add(thread);
         }
         try {
-            assertThat(started.await(30, TimeUnit.SECONDS)).isTrue();
+            assertThat(started.await(WaitLimit.SECONDS, TimeUnit.SECONDS)).isTrue();
             Await.until("vm.threads counts the started threads", () -> value("threads") >= before + 16);
         } finally {
             release.countDown();

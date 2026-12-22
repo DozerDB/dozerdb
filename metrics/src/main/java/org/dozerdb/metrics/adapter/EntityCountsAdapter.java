@@ -14,10 +14,12 @@ import org.neo4j.kernel.impl.store.stats.StoreEntityCounters;
 
 /**
  * Adapts Neo4j's per-database {@link StoreEntityCounters} (the storage engine's, satisfied in the database's
- * dependencies by {@code Database}; {@code RecordDatabaseEntityCounters} for the record format) to
- * {@link EntityCounts}. The counts store reads ({@code allNodesCountStore}, {@code allRelationshipsCountStore})
- * are tree lookups made with the null cursor context at report time; the ids in use are the id generators' high
- * ids, read without IO. Every call happens on an exporter's thread, never per event.
+ * dependencies by {@code Database}; {@code RecordDatabaseEntityCounters} for the record formats, the block engine's
+ * {@code EntityCounters} for {@code block}) to {@link EntityCounts}. The counts store reads
+ * ({@code allNodesCountStore}, {@code allRelationshipsCountStore}) are tree lookups made with the null cursor context
+ * at report time; on a record-format store the ids in use are the id generators' high ids, read without IO, and on a
+ * block store the node and relationship ids in use are the counts store totals and the property ids {@code -1}.
+ * Every call happens on an exporter's thread, never per event.
  */
 final class EntityCountsAdapter implements EntityCounts {
 

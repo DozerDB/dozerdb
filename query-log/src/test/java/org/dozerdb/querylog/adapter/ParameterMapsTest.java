@@ -105,6 +105,19 @@ class ParameterMapsTest {
         assertThat(ParameterMaps.render(parameters, 3)).isEqualTo("{emoji: 'ab😀...'}");
     }
 
+    @Test
+    void withheldEveryValueIsThePlaceholderAndEveryNameIsKept() {
+        MapValue parameters = map("pw", Values.stringValue("s3cret"), "options", map("k", Values.longValue(1)));
+        assertThat(ParameterMaps.renderWithheld(parameters, UNLIMITED))
+                .as("in the map's own order")
+                .isIn("{pw: '******', options: '******'}", "{options: '******', pw: '******'}");
+        assertThat(ParameterMaps.renderWithheld(map("pw", Values.stringValue("s3cret")), 3))
+                .as("the maximum length cuts the placeholder as any value")
+                .isEqualTo("{pw: '***...'}");
+        assertThat(ParameterMaps.renderWithheld(VirtualValues.EMPTY_MAP, UNLIMITED))
+                .isEqualTo("{}");
+    }
+
     private static MapValue map(String key, AnyValue value) {
         return VirtualValues.map(new String[] {key}, new AnyValue[] {value});
     }

@@ -13,11 +13,13 @@ import static java.util.concurrent.TimeUnit.MICROSECONDS;
 
 import java.util.Optional;
 import java.util.OptionalLong;
+import java.util.function.Supplier;
 import org.dozerdb.querylog.entry.QueryEntry;
 import org.dozerdb.querylog.extension.QueryLogConfiguration;
 import org.neo4j.cypher.internal.CypherVersion;
 import org.neo4j.gqlstatus.ErrorGqlStatusObject;
 import org.neo4j.kernel.api.query.ExecutingQuery;
+import org.neo4j.kernel.api.query.ParameterTokenRenderer;
 import org.neo4j.kernel.api.query.QuerySnapshot;
 import org.neo4j.kernel.database.NamedDatabaseId;
 import org.neo4j.values.virtual.MapValue;
@@ -31,14 +33,21 @@ import org.neo4j.values.virtual.MapValue;
  * the detail flags decide the text, the parameters and the failure.
  *
  * <p><b>Text and parameters.</b> The obfuscated text and parameters are what the entry shows: Community computes them
- * once per compiled query and caches them with it, masking passwords, sensitive procedure arguments and credential
+ * once per compiled query and caches them with it, obfuscating passwords, sensitive procedure arguments and credential
  * URLs whatever the settings, and every literal besides under {@code db.logs.query.obfuscate_literals}, so a changed
  * setting applies to a cached query after {@code CALL db.clearQueryCaches()} as the manual says. They are absent for a
- * query that failed before its obfuscator existed (a parse or semantic error); the raw text and parameters then stand
- * in, so that the record stays complete, except that under {@code obfuscate_literals} the text is withheld, which is
- * what the manual documents for a query that cannot be parsed. Parameters are never literal-obfuscated (the manual
- * points to {@code parameter_logging_enabled} for that): with it off the entry carries no parameters and both layouts
- * drop the segment; with it on each value is cut to {@code db.logs.query.max_parameter_length}.
+ * statement that failed before its obfuscator existed (a parse or semantic error, or an obfuscation that failed),
+ * and the entry then fails closed whatever the settings: the text is the fixed {@link #WITHHELD_TEXT}, every
+ * parameter value is {@code ******} with its name kept ({@link ParameterMaps#renderWithheld}), and the failure is its
+ * status code and position ({@link #withheldFailure}). Nothing of the raw text or parameters reaches such an entry,
+ * since Neo4j has not identified which of their parts are secret. Under
+ * {@code db.logs.query.obfuscate_literals_format=PARAMETER} the same literals are written as Community's typed view
+ * renders them ({@link ParameterTokenRenderer}: {@code $`OBFUSCATED STRING 1`}, one fresh numbering per entry, equal
+ * literals under one name), so the text still parses; the format applies to every obfuscated literal, a password too,
+ * and should the typed view not be computable the {@code ******} text stands in, never the raw one. Parameters are
+ * never literal-obfuscated (the manual points to {@code parameter_logging_enabled} for that): with it off the entry
+ * carries no parameters and both layouts drop the segment; with it on each value is cut to
+ * {@code db.logs.query.max_parameter_length}.
  *
  * <p><b>Start entry.</b> The same copy with the timing, allocation and page figures zeroed and no runtime: Neo4j fires
  * {@code startExecution} once the query is planned, so the snapshot already holds a planning time and a runtime that
@@ -47,7 +56,7 @@ import org.neo4j.values.virtual.MapValue;
  * <p><b>Early start entry.</b> Under {@code db.logs.query.early_raw_logging_enabled} the start entry is written when
  * the query is received, before it is parsed, from the raw text and parameters, the only ones that exist yet; the
  * manual describes the setting as logging "without obfuscating passwords", so a password literal reaches this one
- * entry in clear while the end entry masks it as always. The setting lifts obfuscation and nothing else:
+ * entry in clear while the end entry obfuscates it as always. The setting lifts obfuscation and nothing else:
  * {@code parameter_logging_enabled} and {@code max_parameter_length} apply to the raw parameters too. Everything the
  * query acquires later is fixed, so the early start entry has one shape on every path and a reader can tell it from a
  * start entry written after planning: {@code transaction id:0} and the database {@code <none>} (the query has reached
@@ -62,9 +71,16 @@ import org.neo4j.values.virtual.MapValue;
  * object copied into the {@code errorInfo} tree. Under {@code db.logs.query.obfuscate_errors} the message can embed
  * data values, so the obfuscated status description replaces it in the reason and throughout the tree, and the
  * throwable is dropped so that no stack trace follows; a failure without a status object then carries no reason at
- * all, since nothing safe could stand in.
+ * all, since nothing safe could stand in. A statement without an obfuscated view is written the safe way whatever
+ * the setting, because Neo4j's message quotes the statement ({@link #withheldFailure}).
  */
 final class QueryEntries {
+
+    /**
+     * The text of an entry whose statement has no obfuscated view: it was refused in parsing or semantic analysis, or
+     * its obfuscation failed.
+     */
+    static final String WITHHELD_TEXT = "<query text withheld: the statement could not be obfuscated>";
 
     private QueryEntries() {}
 
@@ -101,13 +117,34 @@ final class QueryEntries {
             Throwable cause,
             ErrorGqlStatusObject gqlStatus,
             QueryLogConfiguration configuration) {
-        return failure(
-                        ended(query.snapshot(), configuration),
-                        reason,
-                        cause,
-                        gqlStatus,
-                        configuration.obfuscateErrors())
+        QuerySnapshot snapshot = query.snapshot();
+        QueryEntry.Builder entry = ended(snapshot, configuration);
+        if (snapshot.obfuscatedQueryText().isEmpty()) {
+            return withheldFailure(entry, gqlStatus).build();
+        }
+        return failure(entry, reason, cause, gqlStatus, configuration.obfuscateErrors())
                 .build();
+    }
+
+    /**
+     * The failure part of the entry of a statement without an obfuscated view, whatever {@code obfuscate_errors} says:
+     * Neo4j's message and its throwable quote the statement, so the reason is the GQLSTATUS code, the standard
+     * description of that code and the position ({@code 42001: error: syntax error or access rule violation - invalid
+     * syntax (line 1, column 50, offset 49)}), the {@code errorInfo} tree carries standard descriptions at every level,
+     * and no stack trace follows. A failure without a status object carries no reason, since nothing safe could stand
+     * in. The client still receives Neo4j's full error; only the log entry is shaped here.
+     */
+    static QueryEntry.Builder withheldFailure(QueryEntry.Builder entry, ErrorGqlStatusObject gqlStatus) {
+        entry.kind(QueryEntry.Kind.FAIL)
+                .errorInfo(ErrorInfos.withStandardDescriptions(gqlStatus))
+                .failureCause(null);
+        if (gqlStatus == null) {
+            return entry.failureReason(null);
+        }
+        String code = gqlStatus.gqlStatus();
+        String reason = code + ": " + ObfuscatedErrorDescriptions.standardDescription(code);
+        String position = ErrorInfos.positionOf(gqlStatus);
+        return entry.failureReason(position == null ? reason : reason + " " + position);
     }
 
     /** The failure part of a failed-query entry, with the message, the throwable and the tree as the flag asks. */
@@ -169,15 +206,33 @@ final class QueryEntries {
     }
 
     private static String queryText(QuerySnapshot snapshot, QueryLogConfiguration configuration) {
-        Optional<String> obfuscated = snapshot.obfuscatedQueryText();
-        if (obfuscated.isPresent()) {
-            return obfuscated.get();
+        return queryText(
+                snapshot.obfuscatedQueryText(),
+                () -> snapshot.typedObfuscatedQueryText(ParameterTokenRenderer.create()),
+                configuration.literalsAsParameters());
+    }
+
+    /**
+     * The text an entry shows: the {@code ******} view, or under {@code obfuscate_literals_format=PARAMETER} the typed
+     * view, with the {@code ******} view standing in should the typed one not be computable; {@link #WITHHELD_TEXT}
+     * for a statement without an obfuscated view. Never the raw text.
+     */
+    static String queryText(
+            Optional<String> obfuscated, Supplier<Optional<String>> typed, boolean literalsAsParameters) {
+        if (obfuscated.isEmpty()) {
+            return WITHHELD_TEXT;
         }
-        return configuration.obfuscateLiterals() ? null : snapshot.rawQueryText();
+        return literalsAsParameters ? typed.get().orElse(obfuscated.get()) : obfuscated.get();
     }
 
     private static String parameters(QuerySnapshot snapshot, QueryLogConfiguration configuration) {
-        return parameters(snapshot.obfuscatedQueryParameters().orElseGet(snapshot::rawQueryParameters), configuration);
+        if (!configuration.parameterLoggingEnabled()) {
+            return null;
+        }
+        Optional<MapValue> obfuscated = snapshot.obfuscatedQueryParameters();
+        return obfuscated.isPresent()
+                ? ParameterMaps.render(obfuscated.get(), configuration.maxParameterLength())
+                : ParameterMaps.renderWithheld(snapshot.rawQueryParameters(), configuration.maxParameterLength());
     }
 
     private static String parameters(MapValue parameters, QueryLogConfiguration configuration) {

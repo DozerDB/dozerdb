@@ -5,12 +5,12 @@
   <parent>
     <groupId>org.neo4j</groupId>
     <artifactId>parent</artifactId>
-    <version>2026.10.2</version>
+    <version>2026.11.0</version>
   </parent>
 
   <groupId>org.dozerdb</groupId>
   <artifactId>dozerdb-core-parent</artifactId>
-  <version>2026.10.2-1.2.1</version>
+  <version>2026.11.0-2.0.0</version>
   <packaging>pom</packaging>
   <name>dozerdb-core-parent</name>
   <description>DozerDB Plugin Core for Neo4j</description>
@@ -52,18 +52,29 @@
     <url>https://github.com/DozerDB/dozerdb/issues</url>
   </issueManagement>
   <properties>
+    <!-- The limit of one whole test (JUnit, passed to the test JVMs by the Neo4j parent, which also sets 20m; pinned
+         here so that a parent change cannot shorten it unseen). It must exceed the longest chain of waits a test makes:
+         a paused step is held for twice the wait limit, plus the waits made around it. A run that raises
+         dozerdb.test.waitLimitSeconds raises this with it: -Ddefault.jupiter.test.timeout=60m. -->
+    <default.jupiter.test.timeout>20m</default.jupiter.test.timeout>
     <!-- Upstream fails on unused/undeclared dependencies; DozerDB declares the Neo4j modules it bootstraps. -->
     <dependency.analyze.failOnWarning>false</dependency.analyze.failOnWarning>
 
     <!-- Every DozerDB artifact carries the distribution version <Neo4j tag>-<DozerDB version>;
          scripts/distribution.py checks this property and every POM version against distribution/config.json. -->
-    <dozerdb-core.version>2026.10.2-1.2.1</dozerdb-core.version>
+    <dozerdb-core.version>2026.11.0-2.0.0</dozerdb-core.version>
+    <!-- The limit of the tests' polling waits, in seconds (org.dozerdb.test.WaitLimit in core's test JAR). A slower
+         host raises it on the command line: -Ddozerdb.test.waitLimitSeconds=300. -->
+    <dozerdb.test.waitLimitSeconds>120</dozerdb.test.waitLimitSeconds>
     <java.version>21</java.version>
     <maven.build.timestamp.format>yyMMddHHmmssSSS</maven.build.timestamp.format>
     <maven.compiler.release>21</maven.compiler.release>
     <maven.compiler.source>21</maven.compiler.source>
     <maven.compiler.target>21</maven.compiler.target>
-    <neo4j.version>2026.10.2</neo4j.version>
+    <neo4j.version>2026.11.0</neo4j.version>
+    <!-- A fixed archive timestamp makes a clean rebuild of every module JAR byte-identical, so the plugin JAR that
+         includes them is too. -->
+    <project.build.outputTimestamp>2026-01-01T00:00:00Z</project.build.outputTimestamp>
     <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
   </properties>
 
@@ -95,6 +106,26 @@
           </configuration>
         </plugin>
 
+        <!-- Both test plugins hand the tests' wait limit to their test JVMs. -->
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-surefire-plugin</artifactId>
+          <configuration>
+            <systemPropertyVariables>
+              <dozerdb.test.waitLimitSeconds>${dozerdb.test.waitLimitSeconds}</dozerdb.test.waitLimitSeconds>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
+        <plugin>
+          <groupId>org.apache.maven.plugins</groupId>
+          <artifactId>maven-failsafe-plugin</artifactId>
+          <configuration>
+            <systemPropertyVariables>
+              <dozerdb.test.waitLimitSeconds>${dozerdb.test.waitLimitSeconds}</dozerdb.test.waitLimitSeconds>
+            </systemPropertyVariables>
+          </configuration>
+        </plugin>
+
         <!-- Disable the maven-enforcer-plugin which tries to enforce the use of all org.neo4j packages -->
         <plugin>
           <groupId>org.apache.maven.plugins</groupId>
@@ -106,7 +137,7 @@
         <plugin>
           <groupId>com.mycila</groupId>
           <artifactId>license-maven-plugin</artifactId>
-          <version>4.5</version>
+          <version>4.6</version>
           <configuration>
             <skip>true</skip>
           </configuration>
@@ -123,7 +154,7 @@
           <!-- Generates LICENSE.txt files -->
           <groupId>org.codehaus.mojo</groupId>
           <artifactId>license-maven-plugin</artifactId>
-          <version>2.4.0</version>
+          <version>2.7.1</version>
           <configuration />
           <dependencies>
             <dependency>
@@ -146,7 +177,7 @@
           <!-- Generates and validates NOTICE.txt and LICENSES.txt -->
           <groupId>org.neo4j.build.plugins</groupId>
           <artifactId>licensing-maven-plugin</artifactId>
-          <version>1.7.11</version>
+          <version>1.7.12</version>
 
           <configuration>
             <skip>true</skip>
@@ -175,5 +206,54 @@
       </plugins>
 
     </pluginManagement>
+
+    <plugins>
+      <!-- A format check that reads no file passes. Spotless reads the files under the project's base directory, and
+           a plugin that replaces the project's POM before the check (the shade plugin's dependency-reduced POM in
+           target/) moves that directory where there are no sources. Spotless's up-to-date index
+           (target/spotless-index: a fingerprint line, then one line per file the check read and found clean, which
+           drops a file it cannot find under the base directory) records what the check read. This guard runs after
+           the check and fails a module with a source directory whose index lists no file. It is skipped with the
+           check (-Dspotless.check.skip or -Dspotless.skip). -->
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-enforcer-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>format-check-read-files</id>
+            <goals>
+              <goal>enforce</goal>
+            </goals>
+            <phase>verify</phase>
+            <configuration>
+              <skip>false</skip>
+              <rules>
+                <evaluateBeanshell>
+                  <condition><![CDATA[
+                    boolean skipped = "true".equals("${spotless.check.skip}") || "true".equals("${spotless.skip}");
+                    boolean sources = new File("${project.build.sourceDirectory}").isDirectory()
+                        || new File("${project.build.testSourceDirectory}").isDirectory();
+                    File index = new File("${project.build.directory}", "spotless-index");
+                    int read = 0;
+                    if (index.isFile()) {
+                        BufferedReader reader = new BufferedReader(new FileReader(index));
+                        reader.readLine();
+                        for (String line = reader.readLine(); line != null; line = reader.readLine()) {
+                            if (line.trim().length() > 0) {
+                                read++;
+                            }
+                        }
+                        reader.close();
+                    }
+                    skipped || !sources || read > 0;
+                  ]]></condition>
+                  <message>The format check (spotless:check) read no file of ${project.artifactId}: its up-to-date index ${project.build.directory}/spotless-index lists none. A plugin that ran before the check has probably moved the project's base directory (the shade plugin's dependency-reduced POM does); bind the check to a phase before that plugin's.</message>
+                </evaluateBeanshell>
+              </rules>
+            </configuration>
+          </execution>
+        </executions>
+      </plugin>
+    </plugins>
   </build>
 </project>

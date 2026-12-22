@@ -13,7 +13,7 @@ import org.dozerdb.metrics.adapter.MemoryPoolStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Global neo4j pools metrics (Operations Manual 2026.10, "Global neo4j pools metrics"):
+ * Global neo4j pools metrics (Operations Manual 2026.11, "Global neo4j pools metrics"):
  * {@code pool.<pool>.used_heap}, {@code .used_native}, {@code .total_used}, {@code .total_size} and {@code .free}
  * for every global memory pool of the server, read from Neo4j's own pool accounting at report time. The pools are
  * those existing when the collector registers; Neo4j creates all of them, the connectors' included, before any

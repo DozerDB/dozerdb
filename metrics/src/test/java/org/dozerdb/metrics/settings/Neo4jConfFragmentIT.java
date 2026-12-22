@@ -32,7 +32,7 @@ import org.neo4j.harness.Neo4jBuilder;
 
 /**
  * A {@code neo4j.conf} written for Neo4j must start DozerDB. The fragment below is copied verbatim from the
- * configuration examples on the Operations Manual 2026.10 pages "Enable metrics logging" and "Expose metrics",
+ * configuration examples on the Operations Manual 2026.11 pages "Enable metrics logging" and "Expose metrics",
  * including the placeholder directory and the exporters that are enabled there. Strict settings validation is on
  * by default, so an undeclared key or an invalid value would fail the configuration build.
  *
@@ -48,7 +48,7 @@ import org.neo4j.harness.Neo4jBuilder;
  */
 class Neo4jConfFragmentIT {
 
-    /** Operations Manual 2026.10, monitoring/metrics/enable, the one configuration example. */
+    /** Operations Manual 2026.11, monitoring/metrics/enable, the one configuration example. */
     private static final String ENABLE_PAGE = """
             # Setting for enabling all supported metrics. (Default is true) Setting this to false disables all metrics.
             server.metrics.enabled=true
@@ -57,7 +57,7 @@ class Neo4jConfFragmentIT {
             server.metrics.filter=*check_point*,neo4j.page_cache.evictions
             """;
 
-    /** Operations Manual 2026.10, monitoring/metrics/expose, the CSV, JMX, Graphite and Prometheus examples. */
+    /** Operations Manual 2026.11, monitoring/metrics/expose, the CSV, JMX, Graphite and Prometheus examples. */
     private static final String EXPOSE_PAGE = """
             # Enable the CSV exporter. Default is true.
             server.metrics.csv.enabled=true

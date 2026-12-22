@@ -14,7 +14,9 @@ import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
+import javax.management.InstanceNotFoundException;
 import org.neo4j.graphdb.GraphDatabaseService;
+import org.neo4j.graphdb.QueryExecutionException;
 import org.neo4j.graphdb.Transaction;
 
 /**
@@ -60,6 +62,22 @@ public final class JmxQueries {
             result.put((String) row.get("name"), new TreeSet<>(attributes.keySet()));
         }
         return result;
+    }
+
+    /**
+     * Whether a query failed because an MBean it was reading was unregistered meanwhile. {@code dbms.queryJmx} lists
+     * the matching MBeans and then reads their attributes one by one; an MBean retired in between (its collector
+     * failed, its database stopped) makes the MBean server throw {@link InstanceNotFoundException}, and Neo4j fails
+     * the whole query with its JMX error. Only an MBean whose object name starts with the given prefix counts, so a
+     * test names the retirement it expects and any other failure stays one.
+     */
+    public static boolean unregisteredMeanwhile(QueryExecutionException failure, String objectNamePrefix) {
+        for (Throwable cause = failure; cause != null; cause = cause.getCause()) {
+            if (cause instanceof InstanceNotFoundException notFound) {
+                return notFound.getMessage() != null && notFound.getMessage().startsWith(objectNamePrefix);
+            }
+        }
+        return false;
     }
 
     public static List<Map<String, Object>> rows(GraphDatabaseService db, String pattern) {

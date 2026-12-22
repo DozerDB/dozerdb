@@ -30,7 +30,7 @@ import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The Bolt driver metrics (Operations Manual 2026.10, "Bolt Driver metrics") as an administrator observes them:
+ * The Bolt driver metrics (Operations Manual 2026.11, "Bolt Driver metrics") as an administrator observes them:
  * {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.dbms.bolt_driver.api.<metric>")}. A driver names the API it
  * used in a TELEMETRY message, which it sends only when the server offers telemetry
  * ({@code server.bolt.telemetry.enabled=true}); each of the Neo4j Java driver's four APIs is exercised once.

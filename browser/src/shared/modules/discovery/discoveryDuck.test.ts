@@ -25,7 +25,12 @@ import { createBus, createReduxMiddleware } from 'suber'
 import * as connections from '../connections/connectionsDuck'
 import * as discovery from './discoveryDuck'
 import { getDiscoveryEndpoint } from 'services/bolt/boltHelpers'
-import { APP_START, CLOUD, WEB } from 'shared/modules/app/appDuck'
+import {
+  APP_START,
+  CLOUD,
+  WEB,
+  hostingServerDiscovered
+} from 'shared/modules/app/appDuck'
 
 describe('discoveryOnStartupEpic', () => {
   let store: MockStoreEnhanced<unknown, unknown>
@@ -68,6 +73,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -92,6 +98,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -116,6 +123,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(expectedHost),
         {
           type: discovery.DONE,
           discovered: {
@@ -144,6 +152,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(expectedHost),
         {
           type: discovery.DONE,
           discovered: {
@@ -172,6 +181,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(expectedHost),
         {
           type: discovery.DONE,
           discovered: {
@@ -201,6 +211,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(expectedHost),
         {
           type: discovery.DONE,
           discovered: {
@@ -229,6 +240,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -258,6 +270,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -287,6 +300,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -317,6 +331,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -346,6 +361,7 @@ describe('discoveryOnStartupEpic', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(null),
         {
           type: discovery.DONE,
           discovered: {
@@ -404,6 +420,7 @@ describe('discoveryOnStartupEpic cloud env', () => {
       // Then
       expect(store.getActions()).toEqual([
         action,
+        hostingServerDiscovered(expectedHost),
         {
           type: discovery.DONE,
           discovered: {

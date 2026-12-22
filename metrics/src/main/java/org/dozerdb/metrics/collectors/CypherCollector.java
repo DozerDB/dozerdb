@@ -15,7 +15,7 @@ import org.dozerdb.metrics.adapter.QueryCacheStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Cypher metrics (Operations Manual 2026.10, "Cypher metrics"): the 37 rows of one database, the two
+ * Cypher metrics (Operations Manual 2026.11, "Cypher metrics"): the 37 rows of one database, the two
  * {@code cypher.replan_*} counters and, for each of the five documented cache kinds, six
  * {@code cypher_cache_<kind>_*_total} counters and the {@code cypher_cache_<kind>_entries} gauge.
  * The names are the manual's, underscores included, because the manual spells them so in every row: the {@code _total} is part of the dotted name, so the Prometheus

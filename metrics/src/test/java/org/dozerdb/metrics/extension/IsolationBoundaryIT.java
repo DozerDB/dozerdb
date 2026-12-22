@@ -14,9 +14,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
+import java.util.function.Supplier;
+import javax.management.InstanceNotFoundException;
+import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.adapter.MetricsInternalSettings;
@@ -27,6 +28,7 @@ import org.junit.jupiter.api.Test;
 import org.neo4j.configuration.GraphDatabaseSettings;
 import org.neo4j.configuration.helpers.GlobbingPattern;
 import org.neo4j.graphdb.GraphDatabaseService;
+import org.neo4j.graphdb.QueryExecutionException;
 import org.neo4j.harness.Neo4j;
 
 /**
@@ -37,13 +39,17 @@ import org.neo4j.harness.Neo4j;
 class IsolationBoundaryIT {
 
     private static final String HEAP_USED = "neo4j.metrics:name=neo4j.dbms.vm.heap.used";
+    private static final String FAILING_AT_READ_PREFIX = "neo4j.metrics:name=neo4j.dbms." + FailingAtReadCollector.NAME;
     private static Neo4j neo4j;
     private static GraphDatabaseService db;
 
     @BeforeAll
     static void startServerWithFailingCollectors() {
+        // The CSV exporter is off: it reads every gauge on its own schedule, and the read that fails first, which
+        // disables the collector, is to be the test's own.
         neo4j = MetricsServers.start(builder -> builder.withConfig(
                         MetricsSettings.metrics_filter, GlobbingPattern.create("*"))
+                .withConfig(MetricsSettings.csv_enabled, false)
                 .withConfig(
                         MetricsInternalSettings.additional_collectors,
                         List.of(
@@ -76,18 +82,18 @@ class IsolationBoundaryIT {
 
     @Test
     void aCollectorFailingWhileReportingIsDisabledAndLoggedOnceWhileTheServerServes() throws IOException {
-        String failing = "neo4j.metrics:name=neo4j.dbms." + FailingAtReadCollector.NAME + ".value";
-        String sibling = "neo4j.metrics:name=neo4j.dbms." + FailingAtReadCollector.NAME + ".sibling";
+        String failing = FAILING_AT_READ_PREFIX + ".value";
+        String sibling = FAILING_AT_READ_PREFIX + ".sibling";
         assertThat(JmxQueries.value(db, sibling))
                 .as("registered until the first failure")
                 .isEqualTo(2L);
 
-        assertThat(JmxQueries.value(db, failing))
+        assertThat(valueUnlessRetiredMeanwhile(failing))
                 .as("the failing read reports no value")
                 .isNull();
-        JmxQueries.value(db, failing);
+        valueUnlessRetiredMeanwhile(failing);
 
-        awaitRetired("neo4j.metrics:name=neo4j.dbms." + FailingAtReadCollector.NAME + "*");
+        awaitRetired(FAILING_AT_READ_PREFIX + "*");
         assertThat(JmxQueries.value(db, HEAP_USED))
                 .as("other collectors are unaffected")
                 .isNotNull();
@@ -145,14 +151,38 @@ class IsolationBoundaryIT {
         }
     }
 
+    /**
+     * The value a read of a gauge of the failing collector reports, {@code null} when it reports none.
+     *
+     * <p>The read that fails retires the collector off the reading thread, and {@code dbms.queryJmx} lists the
+     * matching MBeans before it reads their attributes one by one. A query that is still reading when the collector's
+     * MBeans are unregistered fails with Neo4j's JMX error for that MBean, caused by the MBean server's
+     * {@link InstanceNotFoundException}: the retirement seen from inside a query, and a read without a value. Any
+     * other failure is thrown.
+     */
+    private static Object valueUnlessRetiredMeanwhile(String objectName) {
+        return unlessRetiredMeanwhile(() -> JmxQueries.value(db, objectName), null);
+    }
+
     /** Retirement of a collector that failed while being read happens off the reading thread. */
     private static void awaitRetired(String pattern) {
-        Instant deadline = Instant.now().plus(Duration.ofSeconds(10));
-        while (!JmxQueries.names(db, pattern).isEmpty()) {
-            assertThat(Instant.now())
-                    .as("metrics of the failed collector are retired")
-                    .isBefore(deadline);
-            Thread.onSpinWait();
+        Await.until(
+                "the metrics of the failed collector are retired",
+                () -> unlessRetiredMeanwhile(() -> JmxQueries.names(db, pattern).isEmpty(), false));
+    }
+
+    /**
+     * The result of a JMX query, or {@code retired} when the query failed because the failing collector's MBeans were
+     * unregistered while it was reading; any other failure is thrown.
+     */
+    private static <T> T unlessRetiredMeanwhile(Supplier<T> query, T retired) {
+        try {
+            return query.get();
+        } catch (QueryExecutionException failure) {
+            if (!JmxQueries.unregisteredMeanwhile(failure, FAILING_AT_READ_PREFIX)) {
+                throw failure;
+            }
+            return retired;
         }
     }
 

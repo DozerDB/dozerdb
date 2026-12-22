@@ -17,7 +17,7 @@ import org.dozerdb.metrics.adapter.Databases;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database operation and state counts (Operations Manual 2026.10, "Database operation count metrics" and
+ * Database operation and state counts (Operations Manual 2026.11, "Database operation count metrics" and
  * "Database state count metrics", both global: {@code <prefix>.dbms.db.operation.count.<operation>} and
  * {@code <prefix>.dbms.db.state.count.<state>}). Neo4j Community declares counters for both groups but never
  * drives them, so DozerDB keeps the operation counts itself, as event counters fed by the public database events,

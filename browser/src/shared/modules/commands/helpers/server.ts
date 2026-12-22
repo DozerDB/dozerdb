@@ -17,13 +17,16 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import { clearRefreshTokenData } from 'neo4j-client-sso'
-
 import { getCommandAndParam } from 'services/commandUtils'
 import { UnknownCommandError } from 'services/exceptions'
 import * as connections from 'shared/modules/connections/connectionsDuck'
 import { shouldRetainConnectionCredentials } from 'shared/modules/dbMeta/dbMetaDuck'
 import { add as addFrameAction } from 'shared/modules/frames/framesDuck'
+import {
+  clearSsoSession,
+  hasSsoSession,
+  ssoSessionIdentityProvider
+} from 'shared/services/sso/ssoSession'
 
 export function handleServerCommand(action: any, put: any, store: any) {
   const [serverCmd, props] = getCommandAndParam(action.cmd.substr(1))
@@ -32,8 +35,16 @@ export function handleServerCommand(action: any, put: any, store: any) {
     return connect(action, put, store)
   }
   if (serverCmd === 'disconnect') {
-    clearRefreshTokenData()
-    return handleDisconnectCommand(action, put)
+    // Ends the single sign-on session too: its tokens and any renewal in flight. The frame says so, and that the
+    // identity provider sign-in and any already issued token are not ended by it.
+    const endedSingleSignOn = hasSsoSession()
+      ? { identityProvider: ssoSessionIdentityProvider() }
+      : undefined
+    clearSsoSession()
+    return handleDisconnectCommand(
+      endedSingleSignOn ? { ...action, endedSingleSignOn } : action,
+      put
+    )
   }
   if (serverCmd === 'user') {
     return handleUserCommand(action, props)

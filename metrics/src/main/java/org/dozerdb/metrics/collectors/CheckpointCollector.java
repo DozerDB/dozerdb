@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.DatabaseDependencies;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database checkpointing metrics (Operations Manual 2026.10, "Database checkpointing metrics"): the
+ * Database checkpointing metrics (Operations Manual 2026.11, "Database checkpointing metrics"): the
  * {@code check_point.*} rows of one database. The accumulated values are Neo4j's own counters, kept by the database
  * tracer as each checkpoint completes and exposed as counters read at report time; the values of the last checkpoint
  * are gauges over the same object. The three IO limiter rows ({@code io_limit}, {@code limit_times},

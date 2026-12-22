@@ -11,16 +11,18 @@ package org.neo4j.dbms.database;
 
 import static java.lang.String.format;
 import static java.util.Objects.requireNonNull;
+import static org.neo4j.configuration.GraphDatabaseSettings.initial_default_database;
 import static org.neo4j.dbms.systemgraph.TopologyGraphDbmsModel.DATABASE_LABEL;
 import static org.neo4j.kernel.database.NamedDatabaseId.NAMED_SYSTEM_DATABASE_ID;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
-import java.util.stream.Collectors;
 import org.neo4j.configuration.Config;
 import org.neo4j.configuration.DozerDbSettings;
 import org.neo4j.dbms.api.DatabaseExistsException;
+import org.neo4j.dbms.api.DatabaseExistsHelper;
 import org.neo4j.dbms.api.DatabaseManagementException;
 import org.neo4j.dbms.api.DatabaseManagementHelper;
 import org.neo4j.dbms.systemgraph.TopologyGraphDbmsModel;
@@ -29,6 +31,7 @@ import org.neo4j.graphdb.factory.module.GlobalModule;
 import org.neo4j.kernel.database.Database;
 import org.neo4j.kernel.database.DatabaseIdFactory;
 import org.neo4j.kernel.database.NamedDatabaseId;
+import org.neo4j.kernel.database.NormalizedDatabaseName;
 import org.neo4j.logging.Log;
 import org.neo4j.monitoring.ExceptionHandlerService;
 
@@ -67,6 +70,12 @@ public final class MultiDatabaseManager {
 
     private final DatabaseContextFactory<StandaloneDatabaseContext, NamedDatabaseId> databaseContextFactory;
     private final Log log;
+    /**
+     * The database records already reported as unreadable, by element id and failure, so that each is warned about
+     * once. Node ids are reused, so the failure is part of the key: a nameless record on the id of a node that was
+     * once caught mid-drop fails differently and is still reported.
+     */
+    private final Set<String> unreadableReported = java.util.concurrent.ConcurrentHashMap.newKeySet();
 
     private final DatabaseOperationCounts.Counter counter;
 
@@ -74,16 +83,79 @@ public final class MultiDatabaseManager {
 
     private final ExceptionHandlerService exceptionHandlerService;
 
+    private final DatabaseStoreInstrumentation instrumentation;
+
+    private final DroppedStores droppedStores;
+
+    private final DroppedStoreDumps dumps;
+
+    /** The default database's name as the system graph holds it, normalised as the setting may not be. */
+    private final String defaultDatabaseName;
+
     public MultiDatabaseManager(
             final GlobalModule globalModule,
             final DatabaseRepository<StandaloneDatabaseContext> databaseRepository,
             final DatabaseContextFactory<StandaloneDatabaseContext, NamedDatabaseId> databaseContextFactory) {
+        this(globalModule, databaseRepository, databaseContextFactory, droppedStores(globalModule, databaseRepository));
+    }
+
+    /**
+     * @param droppedStores the record of dropped databases whose files may remain; see {@link DroppedStores}
+     */
+    public MultiDatabaseManager(
+            final GlobalModule globalModule,
+            final DatabaseRepository<StandaloneDatabaseContext> databaseRepository,
+            final DatabaseContextFactory<StandaloneDatabaseContext, NamedDatabaseId> databaseContextFactory,
+            final DroppedStores droppedStores) {
+        this(
+                globalModule,
+                databaseRepository,
+                databaseContextFactory,
+                droppedStores,
+                new DroppedStoreDumps(
+                        globalModule.getFileSystem(), globalModule.getNeo4jLayout(), globalModule.getGlobalConfig()));
+    }
+
+    /**
+     * @param droppedStores the record of dropped databases whose files may remain; see {@link DroppedStores}
+     * @param dumps         the writer of the dumps that drops ask for; see {@link DroppedStoreDumps}
+     */
+    public MultiDatabaseManager(
+            final GlobalModule globalModule,
+            final DatabaseRepository<StandaloneDatabaseContext> databaseRepository,
+            final DatabaseContextFactory<StandaloneDatabaseContext, NamedDatabaseId> databaseContextFactory,
+            final DroppedStores droppedStores,
+            final DroppedStoreDumps dumps) {
+        this.droppedStores = droppedStores;
+        this.dumps = dumps;
         this.log = globalModule.getLogService().getInternalLogProvider().getLog(this.getClass());
         this.databaseRepository = databaseRepository;
         this.databaseContextFactory = databaseContextFactory;
         this.counter = globalModule.getGlobalDependencies().resolveDependency(DatabaseOperationCounts.Counter.class);
         this.config = globalModule.getGlobalConfig();
+        this.defaultDatabaseName = new NormalizedDatabaseName(config.get(initial_default_database)).name();
         this.exceptionHandlerService = globalModule.getExceptionHandlerService();
+        this.instrumentation = instrumentation(globalModule);
+    }
+
+    private static DatabaseStoreInstrumentation instrumentation(final GlobalModule globalModule) {
+        final var dependencies = globalModule.getGlobalDependencies();
+        return dependencies.containsDependency(DatabaseStoreInstrumentation.class)
+                ? dependencies.resolveDependency(DatabaseStoreInstrumentation.class)
+                : DatabaseStoreInstrumentation.NONE;
+    }
+
+    private static DroppedStores droppedStores(
+            final GlobalModule globalModule, final DatabaseRepository<StandaloneDatabaseContext> databaseRepository) {
+        final var dependencies = globalModule.getGlobalDependencies();
+        return new DroppedStores(
+                databaseRepository,
+                globalModule.getFileSystem(),
+                globalModule.getNeo4jLayout(),
+                dependencies.containsDependency(org.dozerdb.security.SecurityEvidenceLog.class)
+                        ? dependencies.resolveDependency(org.dozerdb.security.SecurityEvidenceLog.class)
+                        : org.dozerdb.security.SecurityEvidenceLog.NONE,
+                globalModule.getGlobalConfig());
     }
 
     /**
@@ -93,12 +165,16 @@ public final class MultiDatabaseManager {
      * @param namedDatabaseId ID of database to create; must not be null
      * @return database context for the newly created database
      * @throws NullPointerException        if {@code namedDatabaseId} is null
-     * @throws DatabaseExistsException     if a database with the specified name already exists
-     * @throws DatabaseManagementException if the database limit has been exceeded
+     * @throws DatabaseExistsException     if the id, or another database of the same name, is already registered:
+     *                                     the registered database keeps running and is not replaced
+     * @throws DatabaseManagementException if the database limit has been exceeded, or if files of a database
+     *                                     dropped under that name may remain
      */
     public synchronized StandaloneDatabaseContext createDatabase(final NamedDatabaseId namedDatabaseId) {
         requireNonNull(namedDatabaseId);
         log.info("Creating '%s'.", namedDatabaseId);
+        refuseRegistered(namedDatabaseId);
+        refuseDroppedStore(namedDatabaseId);
         checkDatabaseLimit(namedDatabaseId);
         final StandaloneDatabaseContext databaseContext = databaseContextFactory.create(namedDatabaseId);
         databaseRepository.add(namedDatabaseId, databaseContext);
@@ -106,45 +182,289 @@ public final class MultiDatabaseManager {
     }
 
     /**
-     * Drops a database by stopping it, removing it from the repository, and deleting its storage.
-     * If the database does not exist, a warning is logged and the method returns without error.
+     * Carries out a committed drop: stops the database, writes the dump of its files if the drop asked for one,
+     * removes it from the repository, deletes its files and records that they are deleted. Until the record is
+     * written the store's deletion stays pending, and no database is opened under the name (see
+     * {@link DroppedStores}). If the dump cannot be written, nothing is deleted, and nothing is dumped or deleted
+     * when a link would make the drop reach files not the database's alone
+     * ({@link DroppedStores#requireOwnDirectories}).
+     *
+     * <p>A database that is not registered has nothing to stop. Its name's files are deleted only if a deletion
+     * is still pending for the name: otherwise the drop has been completed already, and the files may be those
+     * of a database created under the name since.</p>
      *
      * @param namedDatabaseId the ID of the database to drop
-     * @throws DatabaseManagementException if stopping or dropping the database fails
+     * @throws DatabaseManagementException if stopping the database, deleting its files or recording it fails
      */
-    public void dropDatabase(final NamedDatabaseId namedDatabaseId) {
-        // --- Validation ---
+    public synchronized void dropDatabase(final NamedDatabaseId namedDatabaseId) {
         final Optional<StandaloneDatabaseContext> contextOptional =
                 databaseRepository.getDatabaseContext(namedDatabaseId);
-
         if (contextOptional.isEmpty()) {
-            log.warn("Database '%s' does not exist and cannot be dropped.", namedDatabaseId.name());
+            log.warn("Database '%s' is not registered and cannot be stopped.", namedDatabaseId.name());
+            completePendingDrop(namedDatabaseId.name());
             return;
         }
+        completeDrop(namedDatabaseId.name(), Optional.of(Map.entry(namedDatabaseId, contextOptional.get())));
+    }
 
-        final StandaloneDatabaseContext context = contextOptional.get();
+    /**
+     * Carries out the pending deletion of a store dropped under the name, if there is one, before a database of
+     * that name is created. The outcome is written to the security log.
+     *
+     * @param databaseName the name about to be used
+     * @throws DatabaseManagementException if a pending deletion could not be read or carried out: the name must
+     *                                     not be used
+     */
+    public synchronized void completePendingDrop(final String databaseName) {
+        if (pendingDrops().contains(databaseName)) completePending(databaseName);
+    }
+
+    /**
+     * Carries out every pending deletion of a dropped store, as the server starts. Each outcome is written to the
+     * security log. A deletion that fails is logged and left pending; {@link #createDatabase} then refuses its
+     * name.
+     *
+     * @throws DatabaseManagementException if the pending deletions could not be read
+     */
+    public synchronized void completePendingDrops() {
+        try {
+            droppedStores.prepare();
+        } catch (RuntimeException failure) {
+            throw new DatabaseManagementException("The record of dropped databases could not be prepared.", failure);
+        }
+        for (final String databaseName : pendingDrops()) {
+            try {
+                completePending(databaseName);
+            } catch (DatabaseManagementException failure) {
+                log.error(
+                        "The files of the dropped database '" + databaseName
+                                + "' could not be deleted; no database is opened under that name.",
+                        failure);
+            }
+        }
+    }
+
+    private Set<String> pendingDrops() {
+        try {
+            return droppedStores.pending();
+        } catch (RuntimeException failure) {
+            throw new DatabaseManagementException("The dropped databases could not be read.", failure);
+        }
+    }
+
+    private void completePending(final String databaseName) {
+        refuseProtectedDrop(databaseName);
+        // Only the dropped database itself can still be registered under the name: none is created while its
+        // deletion is pending.
+        final var registered = databaseRepository.registeredDatabases().entrySet().stream()
+                .filter(entry -> entry.getKey().name().equals(databaseName))
+                .map(entry -> Map.entry(entry.getKey(), entry.getValue()))
+                .findFirst();
+        try {
+            completeDrop(databaseName, registered);
+        } catch (DatabaseManagementException failure) {
+            droppedStores.logged(
+                    DroppedStores.ACTION_DELETION,
+                    databaseName,
+                    org.dozerdb.security.SecurityEvidenceLog.FAILED,
+                    DroppedStores.REASON_EFFECTS_POSSIBLE);
+            throw failure;
+        }
+        droppedStores.logged(
+                DroppedStores.ACTION_DELETION,
+                databaseName,
+                org.dozerdb.security.SecurityEvidenceLog.COMPLETED,
+                DroppedStores.REASON_DROP_COMMITTED);
+    }
+
+    private void completeDrop(
+            final String databaseName,
+            final Optional<Map.Entry<NamedDatabaseId, StandaloneDatabaseContext>> registered) {
+        refuseProtectedDrop(databaseName);
 
         // --- Stop ---
-        try {
-            log.info("Stopping database '%s' before dropping.", namedDatabaseId.name());
-            this.stopDatabase(context);
-        } catch (Exception e) {
-            log.error(
-                    "Failed to stop database '%s' before dropping. Error: %s", namedDatabaseId.name(), e.getMessage());
-            throw new DatabaseManagementException("Failed to stop the database before dropping.", e);
+        if (registered.isPresent()) {
+            try {
+                log.info("Stopping database '%s' before dropping.", databaseName);
+                this.stopDatabase(registered.get().getValue());
+            } catch (Exception e) {
+                log.error("Failed to stop database '%s' before dropping. Error: %s", databaseName, e.getMessage());
+                throw new DatabaseManagementException("Failed to stop the database before dropping.", e);
+            }
         }
+
+        // --- Reach ---
+        // Before anything is dumped or removed: the database's own drop deletes the store directory its layout
+        // names, and a link can make that another database's. Refused, the files are kept and the deletion stays
+        // pending.
+        final Optional<org.neo4j.io.layout.DatabaseLayout> opened =
+                registered.map(entry -> entry.getValue().database().getDatabaseLayout());
+        requireOwnDirectories(databaseName, opened);
+
+        // --- Dump ---
+        dumpIfAsked(databaseName);
 
         // --- Drop ---
         try {
-            log.info("Dropping database '%s'.", namedDatabaseId.name());
-            databaseRepository.remove(namedDatabaseId);
-            context.database().prepareToDrop();
-            context.database().drop();
-            log.info("Dropped database '%s' successfully.", namedDatabaseId.name());
+            log.info("Dropping database '%s'.", databaseName);
+            if (registered.isPresent()) {
+                databaseRepository.remove(registered.get().getKey());
+                registered.get().getValue().database().prepareToDrop();
+            }
+            instrumentation.deletingStore(databaseName);
+            // Linked log and script directories are removed as links, as the database's own drop would, and
+            // logged first; what they point to is kept.
+            final Optional<java.nio.file.Path> linkedStore = droppedStores.removeLinks(databaseName, opened);
+            if (registered.isPresent()) registered.get().getValue().database().drop();
+            // Deletes whatever the database's own drop left or, when it is not registered, everything.
+            droppedStores.delete(databaseName);
+            if (linkedStore.isPresent()) droppedStores.deleteLinkedStore(databaseName, linkedStore.get());
+            droppedStores.completed(databaseName);
+            log.info("Dropped database '%s' successfully.", databaseName);
         } catch (Exception e) {
-            log.error("Failed to drop database '%s'. Error: %s", namedDatabaseId.name(), e.getMessage());
+            log.error("Failed to drop database '%s'. Error: %s", databaseName, e.getMessage());
             throw new DatabaseManagementException("Failed to drop the database.", e);
         }
+    }
+
+    /**
+     * Refuses a committed drop, before anything is dumped, removed or deleted, whose store directory is a link
+     * that would reach files not the dropped database's alone. The refusal is written to the security log.
+     *
+     * @throws DatabaseManagementException if it is refused or the name names no database directory
+     */
+    private void requireOwnDirectories(
+            final String databaseName, final Optional<org.neo4j.io.layout.DatabaseLayout> opened) {
+        try {
+            droppedStores.requireOwnDirectories(databaseName, opened);
+        } catch (DroppedStores.LinkedDirectoryException linked) {
+            log.error("Refused to delete the files of database '%s': %s", databaseName, linked.getMessage());
+            droppedStores.logged(
+                    DroppedStores.ACTION_DELETION,
+                    databaseName,
+                    org.dozerdb.security.SecurityEvidenceLog.REFUSED,
+                    DroppedStores.REASON_DIRECTORY_LINKED);
+            throw new DatabaseManagementException(
+                    "The database's store directory is a link to files that are not its alone; its files are kept.",
+                    linked);
+        } catch (Exception e) {
+            log.error("Failed to drop database '%s'. Error: %s", databaseName, e.getMessage());
+            throw new DatabaseManagementException("Failed to drop the database.", e);
+        }
+    }
+
+    /**
+     * Writes the dump of a dropped, stopped database's files if its drop asked for one ({@code DUMP DATA}) and
+     * the dump is not written yet. The outcome is written to the security log. A dump that cannot be written
+     * fails the drop here, before anything is removed or deleted: the files are kept and the deletion stays
+     * pending, so the name stays closed until the dump has been written.
+     *
+     * @param databaseName the name of the dropped database
+     * @throws DatabaseManagementException if the request could not be read or the dump could not be written
+     */
+    private void dumpIfAsked(final String databaseName) {
+        try {
+            final var request = droppedStores.pendingDump(databaseName);
+            if (request.isEmpty()) return;
+            log.info("Dumping database '%s' before dropping.", databaseName);
+            instrumentation.dumpingStore(databaseName);
+            final var archive = dumps.write(databaseName, request.get());
+            if (archive.isEmpty()) {
+                // No store directory: nothing can be dumped and nothing is lost by the deletion that follows.
+                log.warn("Database '%s' has no store files; no dump was written.", databaseName);
+                droppedStores.logged(
+                        DroppedStoreDumps.ACTION_DUMP,
+                        databaseName,
+                        org.dozerdb.security.SecurityEvidenceLog.FAILED,
+                        DroppedStoreDumps.REASON_NO_STORE);
+                return;
+            }
+            log.info("Dumped database '%s' to '%s'.", databaseName, archive.get());
+            droppedStores.logged(
+                    DroppedStoreDumps.ACTION_DUMP,
+                    databaseName,
+                    org.dozerdb.security.SecurityEvidenceLog.COMPLETED,
+                    DroppedStores.REASON_DROP_COMMITTED);
+        } catch (Exception e) {
+            log.error("Failed to dump database '" + databaseName + "' before dropping; its files are kept.", e);
+            droppedStores.logged(
+                    DroppedStoreDumps.ACTION_DUMP,
+                    databaseName,
+                    org.dozerdb.security.SecurityEvidenceLog.FAILED,
+                    DroppedStoreDumps.REASON_NOT_WRITTEN);
+            throw new DatabaseManagementException(
+                    "Failed to write the dump that DUMP DATA asks for; the database's files are kept.", e);
+        }
+    }
+
+    /**
+     * Refuses to stop, remove or delete the system database, or the default database while it is registered,
+     * whatever a record of a drop names. The planner refuses both drops and the adapter ignores them, so no
+     * committed command reaches here with either; this is the last line, before anything is stopped. Files
+     * dropped under the default database's name are still deleted at the start, before it is created.
+     *
+     * @param databaseName the name a drop or a record of one names
+     * @throws DatabaseManagementException for the system database or the registered default database
+     */
+    private void refuseProtectedDrop(final String databaseName) {
+        final String name = new NormalizedDatabaseName(databaseName).name();
+        final boolean system = NAMED_SYSTEM_DATABASE_ID.name().equals(name);
+        final boolean runningDefault = defaultDatabaseName.equals(name)
+                && databaseRepository.registeredDatabases().keySet().stream()
+                        .anyMatch(id -> id.name().equals(name));
+        if (!system && !runningDefault) return;
+        final String which = system ? "system" : "default";
+        log.error("Refused to drop database '%s': the %s database is never dropped.", name, which);
+        throw DatabaseManagementHelper.internalError(
+                getClass().getSimpleName(),
+                format("Database '%s' is not dropped: the %s database is never dropped.", name, which));
+    }
+
+    /**
+     * Refuses to create a database whose id is registered, or whose name another registered database has. A
+     * second context would replace the first in the repository while the first keeps running, and both would
+     * open the store directory, which is named after the database. A replaced database is dropped, and so no
+     * longer registered, before its successor is created.
+     */
+    private void refuseRegistered(final NamedDatabaseId namedDatabaseId) {
+        final boolean registered = databaseRepository.registeredDatabases().keySet().stream()
+                .anyMatch(id -> id.equals(namedDatabaseId) || id.name().equals(namedDatabaseId.name()));
+        if (!registered) return;
+        log.error("Refused to create '%s': a database of that name is already registered.", namedDatabaseId);
+        throw DatabaseExistsHelper.failedCreateDatabaseBecauseAliasExists(namedDatabaseId.name());
+    }
+
+    /**
+     * Refuses to open a database while files of a database dropped under its name may remain, or while the
+     * record of dropped databases cannot be read. Each refusal is written to the security log. The system
+     * database, which holds the record, is never dropped.
+     */
+    private void refuseDroppedStore(final NamedDatabaseId namedDatabaseId) {
+        if (namedDatabaseId.isSystemDatabase()) return;
+        final Set<String> pending;
+        try {
+            pending = pendingDrops();
+        } catch (DatabaseManagementException unreadable) {
+            // Fail closed, with evidence: a store that could not be checked is not opened.
+            droppedStores.logged(
+                    DroppedStores.ACTION_OPEN,
+                    namedDatabaseId.name(),
+                    org.dozerdb.security.SecurityEvidenceLog.REFUSED,
+                    DroppedStores.REASON_RECORD_UNREADABLE);
+            throw unreadable;
+        }
+        if (!pending.contains(namedDatabaseId.name())) return;
+        droppedStores.logged(
+                DroppedStores.ACTION_OPEN,
+                namedDatabaseId.name(),
+                org.dozerdb.security.SecurityEvidenceLog.REFUSED,
+                DroppedStores.REASON_STORE_REMAINS);
+        throw DatabaseManagementHelper.internalError(
+                getClass().getSimpleName(),
+                format(
+                        "Database '%s' is not opened: the files of a database dropped under that name have not"
+                                + " been deleted.",
+                        namedDatabaseId.name()));
     }
 
     /**
@@ -283,13 +603,37 @@ public final class MultiDatabaseManager {
      * with the {@code DATABASE_LABEL}. It then maps each node to a {@link NamedDatabaseId}
      * and collects them into a set.</p>
      *
-     * <p>If any exceptions occur during this process, an error message is logged and
-     * an empty set is returned.</p>
+     * <p>A failed lookup propagates, so a caller planning a database change fails instead of
+     * committing a change it could not resolve.</p>
      *
      * @return a set of NamedDatabaseId objects representing all named database IDs, never null
      */
     public Set<NamedDatabaseId> listAllNamedDatabaseIds() {
         return listAllNamedDatabaseIds(null);
+    }
+
+    /**
+     * Resolves a committed database node by its element id, in a transaction of its own that sees
+     * committed state only, as {@link #listAllNamedDatabaseIds()} does.
+     *
+     * <p>A lookup failure other than a missing node propagates, so a caller planning a database
+     * change fails instead of committing a change it could not resolve.</p>
+     *
+     * @param elementId the element id of a node in the system database
+     * @return the database's id, or empty if no committed database node has that element id
+     */
+    public Optional<NamedDatabaseId> committedDatabaseForElementId(final String elementId) {
+        instrumentation.resolvingDatabases();
+        try (var transaction = this.databaseRepository
+                .getDatabaseContext(NAMED_SYSTEM_DATABASE_ID)
+                .orElseThrow()
+                .databaseFacade()
+                .beginTx()) {
+            final Node node = transaction.getNodeByElementId(elementId);
+            return node.hasLabel(DATABASE_LABEL) ? Optional.of(namedDatabaseIdFromNode(node)) : Optional.empty();
+        } catch (org.neo4j.graphdb.NotFoundException missing) {
+            return Optional.empty();
+        }
     }
 
     /**
@@ -299,39 +643,55 @@ public final class MultiDatabaseManager {
      * {@code DATABASE_LABEL}, and filters by the specified database status. If
      * {@code databaseStatus} is null, all databases are included.</p>
      *
+     * <p>A database node whose name cannot be read is skipped and reported once as a warning: a concurrent drop is
+     * deleting it, or it is a record an earlier version left without its name. Any other failed lookup propagates.
+     * An empty set means that no database matches.</p>
+     *
      * @param databaseStatus the status to filter by, or null to include all databases
      * @return a set of matching {@link NamedDatabaseId} objects, never null
      */
     public Set<NamedDatabaseId> listAllNamedDatabaseIds(final TopologyGraphDbmsModel.DatabaseStatus databaseStatus) {
 
+        instrumentation.resolvingDatabases();
         try (var transaction = this.databaseRepository
                 .getDatabaseContext(NAMED_SYSTEM_DATABASE_ID)
                 .orElseThrow()
                 .databaseFacade()
                 .beginTx()) {
 
-            final var result = transaction.findNodes(DATABASE_LABEL).stream()
-                    .peek(node -> {
-                        final String nodeStatus = (String) node.getProperty("status", "UNKNOWN");
-                        final NamedDatabaseId dbId = namedDatabaseIdFromNode(node);
-                        log.debug("Database Name: %s, Status: %s", dbId.name(), nodeStatus);
-                    })
-                    .filter(node -> {
-                        if (databaseStatus == null) {
-                            return true;
+            final var result = new java.util.HashSet<NamedDatabaseId>();
+            try (var nodes = transaction.findNodes(DATABASE_LABEL)) {
+                while (nodes.hasNext()) {
+                    final Node node = nodes.next();
+                    final String nodeStatus;
+                    final NamedDatabaseId dbId;
+                    try {
+                        nodeStatus = (String) node.getProperty("status", "UNKNOWN");
+                        dbId = namedDatabaseIdFromNode(node);
+                    } catch (org.neo4j.graphdb.NotFoundException unreadable) {
+                        // Reads take no locks and see a committing drop's records as they are applied, so the node
+                        // can lack the name and uuid every database node is created with, or be gone; a read a moment
+                        // later would not return it. A record can also stay without its name: in earlier versions a
+                        // CREATE DATABASE whose name was taken could commit such records where assertions were enabled,
+                        // and every caller, the startup loops included, then skips one that an earlier version left.
+                        // Either way it names no database to act on; it is reported once, as a warning.
+                        if (unreadableReported.add(node.getElementId() + " " + unreadable.getMessage())) {
+                            log.warn(
+                                    "Skipped database record %s whose name cannot be read: a DROP DATABASE is "
+                                            + "removing it, or an earlier version left it without a name when a "
+                                            + "CREATE DATABASE lost a race for that name. It names no database and "
+                                            + "is ignored. %s",
+                                    node.getElementId(), unreadable.getMessage());
                         }
-                        final String nodeStatus = (String) node.getProperty("status", "UNKNOWN");
-                        return databaseStatus.statusName().equals(nodeStatus);
-                    })
-                    .map(this::namedDatabaseIdFromNode)
-                    .collect(Collectors.toSet());
+                        continue;
+                    }
+                    log.debug("Database Name: %s, Status: %s", dbId.name(), nodeStatus);
+                    if (databaseStatus == null || databaseStatus.statusName().equals(nodeStatus)) result.add(dbId);
+                }
+            }
 
             log.debug("Returning Named Database IDs: %s", result);
             return result;
-
-        } catch (Exception e) {
-            log.error("An error occurred trying to list all the databases.", e);
-            return Set.of();
         }
     }
 }

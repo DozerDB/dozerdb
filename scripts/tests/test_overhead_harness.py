@@ -80,6 +80,18 @@ class WorkloadTests(unittest.TestCase):
             self.assertIn('$id', statement)
             self.assertTrue(0 <= parameters['id'] < harness.PEOPLE)
 
+    def test_an_experiment_can_measure_its_own_operations(self):
+        operations = [('read', 1, 'RETURN $id')]
+        self.assertEqual({harness.pick(random.Random(2), operations)[1] for _ in range(20)}, {'RETURN $id'})
+        self.assertIs(harness.Experiment.operations, harness.OPERATIONS)
+
+    def test_clients_connect_to_http_or_to_bolt(self):
+        class Server:
+            url, bolt = 'http://127.0.0.1:7474', 7687
+        self.assertEqual(harness.endpoint(Server(), 'query'), 'http://127.0.0.1:7474')
+        self.assertEqual(harness.endpoint(Server(), 'bolt'), 'bolt://127.0.0.1:7687')
+        self.assertTrue(harness.BOLT_WORKER.is_file())
+
     def test_request_bodies_of_both_endpoints(self):
         self.assertEqual(harness.request_body('query', 'RETURN $id', {'id': 1}),
                          {'statement': 'RETURN $id', 'parameters': {'id': 1}})
@@ -113,6 +125,32 @@ class Observing(Plain):
 
     def judge(self, configuration, low, high):
         return f'RESULT JUDGED {configuration}: {harness.interval(low, high)}'
+
+
+class LatencyTests(unittest.TestCase):
+    def test_buckets_are_ten_microseconds(self):
+        self.assertEqual(harness.bucket(0.00123), 123)
+        self.assertEqual(harness.bucket(0.0), 0)
+
+    def test_percentiles_take_the_nearest_rank(self):
+        histogram = {100: 50, 200: 49, 1000: 1}
+        self.assertEqual(harness.percentile(histogram, 0.50), 1.0)
+        self.assertEqual(harness.percentile(histogram, 0.99), 2.0)
+        self.assertEqual(harness.percentile(histogram, 1.0), 10.0)
+        self.assertIsNone(harness.percentile({}, 0.5))
+
+    def test_round_line_and_summary_carry_latencies_when_measured(self):
+        line = harness.format_round(1, 2, result(0, 'off', 1000.0, latency_p50=1.5, latency_p99=7.25), Plain())
+        self.assertIn('halves 1200/800, p50 1.50 ms, p99 7.25 ms, errors 0', line)
+        rounds = [result(0, 'off', 1000.0, latency_p50=1.0, latency_p99=4.0),
+                  result(0, 'verbose', 900.0, latency_p50=1.1, latency_p99=5.0),
+                  result(1, 'verbose', 900.0, latency_p50=1.1, latency_p99=5.0),
+                  result(1, 'off', 1000.0, latency_p50=1.0, latency_p99=4.0)]
+        lines = harness.format_summary(rounds, Plain())
+        self.assertEqual([line.split()[0] for line in lines], ['CONFIG', 'CONFIG', 'DELTA', 'LATENCY'])
+        self.assertIn(', latency p50 1.00 ms, p99 4.00 ms (means of the rounds)', lines[0])
+        self.assertTrue(lines[3].startswith('LATENCY verbose vs off: p50 +10.00 %, paired 95 % CI '), lines[3])
+        self.assertIn('; p99 +25.00 %, paired 95 % CI ', lines[3])
 
 
 class ReportTests(unittest.TestCase):

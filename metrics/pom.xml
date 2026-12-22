@@ -4,12 +4,12 @@
   <parent>
     <groupId>org.dozerdb</groupId>
     <artifactId>dozerdb-core-parent</artifactId>
-    <version>2026.10.2-1.2.1</version>
+    <version>2026.11.0-2.0.0</version>
     <relativePath>../pom.xml</relativePath>
   </parent>
 
   <artifactId>dozerdb-metrics</artifactId>
-  <version>2026.10.2-1.2.1</version>
+  <version>2026.11.0-2.0.0</version>
   <packaging>jar</packaging>
 
   <name>DozerDB Metrics</name>
@@ -201,6 +201,19 @@
       </testResource>
     </testResources>
     <plugins>
+      <!-- The format check runs before package. Neo4j's parent binds it to verify, but the shade execution below
+           replaces the project's POM with the dependency-reduced POM in target/ at package, which moves the project's
+           base directory there; a check after it reads no file. -->
+      <plugin>
+        <groupId>com.diffplug.spotless</groupId>
+        <artifactId>spotless-maven-plugin</artifactId>
+        <executions>
+          <execution>
+            <id>default</id>
+            <phase>prepare-package</phase>
+          </execution>
+        </executions>
+      </plugin>
       <!-- One artifact for both delivery forms, the plugin and the distribution: Dropwizard Metrics travels inside this JAR with every
            com.codahale.metrics class relocated under org.dozerdb.metrics.shaded, so stock Neo4j needs no extra library and
            no library class keeps its original name. Sources and unit tests compile against the original packages; the

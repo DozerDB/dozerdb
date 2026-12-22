@@ -15,7 +15,7 @@ import java.lang.management.OperatingSystemMXBean;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM file descriptor metrics (Operations Manual 2026.10, "JVM file descriptor metrics"):
+ * JVM file descriptor metrics (Operations Manual 2026.11, "JVM file descriptor metrics"):
  * {@code vm.file.descriptors.count}, the open file descriptors of the process, and
  * {@code vm.file.descriptors.maximum}, the operating system's limit, global. Both come from the
  * {@link UnixOperatingSystemMXBean} attributes of the platform operating system bean; on a platform whose bean

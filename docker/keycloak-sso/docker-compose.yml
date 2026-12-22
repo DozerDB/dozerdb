@@ -1,0 +1,185 @@
+# Copyright (c) DozerDB
+# ALL RIGHTS RESERVED.
+#
+# DozerDb is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
+# Single sign-on demo: Keycloak and DozerDB on this machine. It needs this file and, beside it,
+# realm-config/dozerdb-realm.json, the Keycloak realm with its groups, users and Browser client:
+#
+#   docker compose up --wait
+#
+# Then open http://localhost:7474 (exactly this address), choose "Single Sign On", click
+# "Keycloak", accept the browser's warning about the demo certificate and sign in:
+#
+#   demo-admin      role admin       everything, users and roles included
+#   demo-architect  role architect   reads and writes data, manages indexes and constraints
+#   demo-writer     role publisher   reads and writes data
+#   demo-editor     role editor      reads and writes data, without new labels, types or property names
+#   demo-reader     role reader      reads data
+#
+# Every password is demo-password, also for DozerDB's own user neo4j and for the Keycloak administrator admin at
+# https://127.0.0.1:8443. Remove everything again, the data included: docker compose down --volumes
+#
+# NOT FOR PRODUCTION: the passwords are public and the certificate is made on first start. Every port is therefore
+# published on 127.0.0.1 only. The guide is docs/sso-quickstart.md in https://github.com/DozerDB/dozerdb.
+#
+# Variables, all optional: DOZERDB_IMAGE, DOZERDB_HTTP_PORT, DOZERDB_BOLT_PORT, KEYCLOAK_PORT. A changed port of a
+# demo that ran before takes effect in Keycloak after docker compose down.
+name: dozerdb-keycloak-sso
+
+services:
+  # Runs once per start: a private certificate authority and Keycloak's certificate, kept in volumes until 30 days
+  # before they expire. The authority's key exists only in this container's memory and is gone when it ends, so
+  # nothing else can be signed with it.
+  certificates:
+    image: &dozerdb ${DOZERDB_IMAGE:-graphstack/dozerdb:2026.11.0-2.0.0}
+    network_mode: none
+    tmpfs:
+      - /tmp
+      # The image declares these as volumes; without a mount every docker compose down would leave two unnamed ones.
+      - /data
+      - /logs
+    volumes:
+      - keycloak-tls:/keycloak-tls
+      - demo-ca:/demo-ca
+    entrypoint: [/bin/bash, -euc]
+    command:
+      - |
+        if openssl verify -CAfile /demo-ca/ca.crt /keycloak-tls/tls.crt >/dev/null 2>&1 &&
+           openssl x509 -checkend 2592000 -noout -in /keycloak-tls/tls.crt >/dev/null 2>&1; then
+          echo "Keeping the demo certificate."
+          exit 0
+        fi
+        umask 077
+        cd "$$(mktemp -d)"
+        # openssl reports its progress as errors: show them only when it fails.
+        run() { "$$@" 2>errors || { cat errors >&2; exit 1; }; }
+        run openssl req -x509 -newkey rsa:3072 -nodes -keyout ca.key -out ca.crt -days 365 \
+          -subj "/CN=DozerDB SSO demo CA" -addext "basicConstraints=critical,CA:TRUE" \
+          -addext "keyUsage=critical,keyCertSign,cRLSign"
+        run openssl req -new -newkey rsa:2048 -nodes -keyout tls.key -out tls.csr \
+          -subj "/CN=DozerDB SSO demo Keycloak"
+        printf '%s\n' "basicConstraints=critical,CA:FALSE" "keyUsage=critical,digitalSignature,keyEncipherment" \
+          "extendedKeyUsage=serverAuth" "subjectAltName=IP:127.0.0.1,DNS:keycloak" > tls.ext
+        run openssl x509 -req -in tls.csr -CA ca.crt -CAkey ca.key -CAcreateserial -days 365 -extfile tls.ext \
+          -out tls.crt
+        # Keycloak runs as user 1000 and is the only reader of its key; the authority's certificate is public.
+        install -o 1000 -g 0 -m 0400 tls.key /keycloak-tls/tls.key
+        install -o 1000 -g 0 -m 0444 tls.crt /keycloak-tls/tls.crt
+        install -m 0444 ca.crt /demo-ca/ca.crt
+        echo "Made a new demo certificate."
+
+  keycloak:
+    image: ${KEYCLOAK_IMAGE:-quay.io/keycloak/keycloak:26.8.4}
+    depends_on:
+      certificates:
+        condition: service_completed_successfully
+    mem_limit: 1536m
+    command:
+      - start
+      - --import-realm
+      - --db=dev-file
+      - --cache=local
+      # The address the browser uses. The issuer in every token is this address with /realms/dozerdb, whichever name a
+      # request used. It is 127.0.0.1 and not localhost: Keycloak tells browsers to use HTTPS only for its host name,
+      # which on localhost would cover every port, DozerDB's plain 7474 too, once a browser trusts its certificate.
+      - --hostname=https://127.0.0.1:${KEYCLOAK_PORT:-8443}
+      - --http-enabled=false
+      - --https-port=8443
+      - --https-certificate-file=/tls/tls.crt
+      - --https-certificate-key-file=/tls/tls.key
+      - --health-enabled=true
+      # The health endpoint only, on a port that is not published.
+      - --http-management-scheme=http
+    environment:
+      # The realm file's redirect address names this port.
+      DOZERDB_HTTP_PORT: ${DOZERDB_HTTP_PORT:-7474}
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: demo-password
+    ports:
+      - "127.0.0.1:${KEYCLOAK_PORT:-8443}:8443"
+    volumes:
+      - keycloak-tls:/tls:ro
+      # Imported when this container is created. A missing directory is an error, not an empty import.
+      - type: bind
+        source: ./realm-config
+        target: /opt/keycloak/data/import
+        read_only: true
+        bind:
+          create_host_path: false
+          selinux: z
+    healthcheck:
+      test:
+        - CMD
+        - /bin/bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/9000 &&
+          printf 'GET /health/ready HTTP/1.1\r\nHost: localhost\r\nConnection: close\r\n\r\n' >&3 &&
+          [[ "$$(cat <&3)" == *'200 OK'* ]]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+  dozerdb:
+    image: *dozerdb
+    depends_on:
+      keycloak:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${DOZERDB_HTTP_PORT:-7474}:7474"
+      - "127.0.0.1:${DOZERDB_BOLT_PORT:-7687}:7687"
+    environment:
+      # DozerDB's own administrator, which keeps working beside single sign-on.
+      NEO4J_AUTH: neo4j/demo-password
+      # The Browser connects to the address the server advertises: the published port.
+      NEO4J_server_bolt_advertised__address: localhost:${DOZERDB_BOLT_PORT:-7687}
+      NEO4J_server_http_advertised__address: localhost:${DOZERDB_HTTP_PORT:-7474}
+
+      # Enough for a demo; without these the server sizes itself for the whole machine.
+      NEO4J_server_memory_heap_initial__size: 512m
+      NEO4J_server_memory_heap_max__size: 1g
+      NEO4J_server_memory_pagecache_size: 256m
+
+      # Sign in with DozerDB's own users or with the provider "keycloak".
+      NEO4J_dbms_security_authentication__providers: native,oidc-keycloak
+      NEO4J_dbms_security_authorization__providers: native,oidc-keycloak
+
+      # What the server requires of an access token: who issued it and that it is meant for this database.
+      NEO4J_dbms_security_oidc_keycloak_issuer: https://127.0.0.1:${KEYCLOAK_PORT:-8443}/realms/dozerdb
+      NEO4J_dbms_security_oidc_keycloak_audience: dozerdb
+      # The server fetches Keycloak's signing keys inside the Compose network, over TLS verified with the demo CA.
+      NEO4J_dbms_security_oidc_keycloak_jwks__uri: https://keycloak:8443/realms/dozerdb/protocol/openid-connect/certs
+      NEO4J_dbms_security_oidc_keycloak_ca__bundle: /demo-ca/ca.crt
+
+      # Who the user is, and which DozerDB role each Keycloak group gets. An unlisted group gets none.
+      NEO4J_dbms_security_oidc_keycloak_claims_username: preferred_username
+      NEO4J_dbms_security_oidc_keycloak_claims_groups: groups
+      NEO4J_dbms_security_oidc_keycloak_authorization_group__to__role__mapping: /dozerdb-admins=admin;/dozerdb-architects=architect;/dozerdb-writers=publisher;/dozerdb-editors=editor;/dozerdb-readers=reader
+
+      # What the Browser needs to send the user to Keycloak (Authorization Code with S256 PKCE, no client secret).
+      # With both endpoints named here, its first request to Keycloak is a page, where the certificate can be accepted.
+      NEO4J_dbms_security_oidc_keycloak_display__name: Keycloak
+      NEO4J_dbms_security_oidc_keycloak_auth__flow: pkce
+      NEO4J_dbms_security_oidc_keycloak_auth__endpoint: https://127.0.0.1:${KEYCLOAK_PORT:-8443}/realms/dozerdb/protocol/openid-connect/auth
+      NEO4J_dbms_security_oidc_keycloak_token__endpoint: https://127.0.0.1:${KEYCLOAK_PORT:-8443}/realms/dozerdb/protocol/openid-connect/token
+      NEO4J_dbms_security_oidc_keycloak_params: client_id=dozerdb-browser;response_type=code;scope=openid profile
+      NEO4J_dbms_security_oidc_keycloak_config: token_type_authentication=access_token;token_type_principal=id_token;principal=preferred_username
+    volumes:
+      - dozerdb-data:/data
+      - dozerdb-logs:/logs
+      - demo-ca:/demo-ca:ro
+    healthcheck:
+      test: [CMD, wget, --quiet, --output-document=/dev/null, "http://localhost:7474/"]
+      interval: 5s
+      timeout: 5s
+      retries: 60
+
+volumes:
+  keycloak-tls:
+  demo-ca:
+  dozerdb-data:
+  dozerdb-logs:

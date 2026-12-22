@@ -37,7 +37,7 @@ import org.neo4j.graphdb.config.Setting;
 
 /**
  * Declares every {@code server.metrics.*} setting and {@code server.directories.metrics} with Neo4j's names,
- * defaults, types and constraints (Operations Manual 2026.10, configuration settings reference), so that a
+ * defaults, types and constraints (Operations Manual 2026.11, configuration settings reference), so that a
  * {@code neo4j.conf} written for Neo4j Enterprise starts DozerDB under strict settings validation.
  *
  * <p>Invalid values fail startup through Neo4j's own validation; this is the one kind of metrics failure that

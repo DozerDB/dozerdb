@@ -1,4 +1,12 @@
 #!/usr/bin/env python3
+# Copyright (c) DozerDB
+# ALL RIGHTS RESERVED.
+#
+# DozerDb is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
 """Verify the packaging handoff: core, metrics, procedures, query-log and Browser JARs, their notices and service files,
 and the exact contents of the shaded plugin.
 
@@ -8,6 +16,7 @@ each with one service file (its extension factory); the plugin must hold exactly
 and Browser."""
 from pathlib import Path
 import xml.etree.ElementTree as ET
+import runpy
 from zipfile import ZipFile
 
 import release_line
@@ -198,6 +207,7 @@ def main():
         check_procedures(r, rn)
         check_query_log(q, qn)
         check_plugin((c, m, r, q, b), p, pn)
+    runpy.run_path(str(ROOT / 'scripts/kernel-lifecycle.py'))['parity'](ROOT)
     print(f'PASS: core services/classes, core version resource {VERSION}, metrics artifact (own output plus relocated Dropwizard, services, notice), '
           f'procedures and query-log artifacts (own output, one service file each), Browser assets/notices, and exact '
           f'shaded contents: {plugin}')

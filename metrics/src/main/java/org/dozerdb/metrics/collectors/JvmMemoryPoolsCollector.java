@@ -15,7 +15,7 @@ import java.util.List;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM memory pools metrics (Operations Manual 2026.10, "JVM memory pools metrics"): {@code vm.memory.pool.<pool>},
+ * JVM memory pools metrics (Operations Manual 2026.11, "JVM memory pools metrics"): {@code vm.memory.pool.<pool>},
  * the estimated bytes used by each {@link MemoryPoolMXBean} of the JVM (heap and non-heap alike), global. A pool
  * that is not valid when the collector registers has no usage to report and gets no gauge; {@code <pool>} is the
  * pool's MXBean name as {@link JvmInstanceNames} spells it.

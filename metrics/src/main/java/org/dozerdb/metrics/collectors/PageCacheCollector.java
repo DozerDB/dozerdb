@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.PageCacheStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Page cache metrics (Operations Manual 2026.10, "Database page cache metrics"): the 28 {@code page_cache.*}
+ * Page cache metrics (Operations Manual 2026.11, "Database page cache metrics"): the 28 {@code page_cache.*}
  * rows, global despite the section's heading ({@code <prefix>.dbms.page_cache.<metric>}). The counters are
  * Neo4j's own page cache counters exposed as counters read at report time; {@code hit_ratio} is Neo4j's own
  * derivation (hits over hits plus the faults pins caused) and {@code usage_ratio} the used share of the page

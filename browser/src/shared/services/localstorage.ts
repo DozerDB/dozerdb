@@ -26,6 +26,12 @@ import {
 } from '../modules/dbMeta/dbMetaDuck'
 import { initialState as settingsInitialState } from '../modules/settings/settingsDuck'
 import { GlobalState } from 'shared/globalState'
+import {
+  Connection,
+  rememberedConnection
+} from 'shared/modules/connections/connectionsDuck'
+import { SSO } from 'services/bolt/boltHelpers'
+import { withOwnProviders } from 'shared/services/sso/providerOrigin'
 
 export const keyPrefix = 'neo4j.'
 let storage = window.localStorage
@@ -38,10 +44,11 @@ export type LocalStorageKey =
   | 'folders'
   | 'grass'
   | 'syncConsent'
-  | 'udc'
   | 'experimentalFeatures'
   | 'guides'
 const keys: LocalStorageKey[] = []
+// Earlier versions kept a tracking id and usage-reporting state here.
+const RETIRED_KEYS = ['udc']
 
 export function getItem(
   key: LocalStorageKey
@@ -84,15 +91,54 @@ export function getAll(): Partial<GlobalState> {
   return out
 }
 
+// A single sign-on credential is never stored, whatever the server edition or retention setting says.
+function withoutSsoCredentials(connections: GlobalState['connections']) {
+  const connectionsById: Record<string, Connection> = {}
+  for (const [id, connection] of Object.entries(connections.connectionsById))
+    connectionsById[id] =
+      connection.authenticationMethod === SSO
+        ? { ...connection, password: '' }
+        : connection
+  return { ...connections, connectionsById }
+}
+
+// A server named by a link (dbms, connectURL or discoveryURL) is remembered only once the user has connected to
+// it on the form: until then local storage keeps the connection remembered before the link, with its own server,
+// user, database and (when retained) password, unchanged, or no connection at all.
+function withoutUnconfirmedLinkHosts(
+  connections: GlobalState['connections']
+): GlobalState['connections'] {
+  const connectionsById: Record<string, Connection> = {}
+  for (const [id, connection] of Object.entries(connections.connectionsById)) {
+    const kept = rememberedConnection(connection)
+    // A provider list is stored only with the server it was accepted for.
+    if (kept) connectionsById[id] = withOwnProviders(kept)
+  }
+  const { allConnectionIds } = connections
+  return {
+    ...connections,
+    connectionsById,
+    ...(allConnectionIds && {
+      allConnectionIds: allConnectionIds.filter(id => id in connectionsById)
+    })
+  }
+}
+
 function storeReduxInLocalStorage(state: GlobalState) {
   keys.forEach(key => {
-    if (key === 'connections' && !shouldRetainConnectionCredentials(state)) {
+    if (key === 'connections' && shouldRetainConnectionCredentials(state)) {
+      setItem(
+        key,
+        withoutSsoCredentials(withoutUnconfirmedLinkHosts(state[key]))
+      )
+    } else if (key === 'connections') {
       // if browser.retain_connection_credentials is not true, overwrite password value on all connections
+      const connections = withoutUnconfirmedLinkHosts(state[key])
       setItem(key, {
-        ...state[key],
+        ...connections,
         connectionsById: Object.assign(
           {},
-          ...Object.entries(state[key].connectionsById).map(
+          ...Object.entries(connections.connectionsById).map(
             ([id, connection]) => ({
               [id]: {
                 ...(connection as Record<string, unknown>),
@@ -124,6 +170,14 @@ export function createReduxMiddleware(): Middleware {
     debouncedStore(state)
 
     return result
+  }
+}
+
+export function removeRetiredKeys(): void {
+  try {
+    RETIRED_KEYS.forEach(key => storage.removeItem(keyPrefix + key))
+  } catch (e) {
+    // Without storage there is nothing to remove.
   }
 }
 

@@ -33,14 +33,7 @@ import {
 import { TitleBarHeader } from './styled'
 import { FrameControlButton } from 'browser-components/buttons'
 import { GlobalState } from 'shared/globalState'
-import {
-  Frame,
-  TRACK_COLLAPSE_TOGGLE,
-  TRACK_FULLSCREEN_TOGGLE,
-  pin,
-  remove,
-  unpin
-} from 'shared/modules/frames/framesDuck'
+import { Frame, pin, remove, unpin } from 'shared/modules/frames/framesDuck'
 import {
   BrowserRequest,
   REQUEST_STATUS_PENDING,
@@ -62,8 +55,6 @@ type FrameTitleBarBaseProps = {
 type FrameTitleBarProps = FrameTitleBarBaseProps & {
   onCloseClick: () => void
   togglePinning: (id: string, isPinned: boolean) => void
-  trackFullscreenToggle: () => void
-  trackCollapseToggle: () => void
 }
 
 function FrameTitlebar({
@@ -75,9 +66,7 @@ function FrameTitlebar({
   pinned,
   togglePin,
   onCloseClick,
-  togglePinning,
-  trackFullscreenToggle,
-  trackCollapseToggle
+  togglePinning
 }: FrameTitleBarProps) {
   const fullscreenIcon = isFullscreen ? (
     <ContractIcon width={10} />
@@ -107,7 +96,6 @@ function FrameTitlebar({
         title={isCollapsed ? 'Expand' : 'Collapse'}
         onClick={() => {
           collapseToggle()
-          trackCollapseToggle()
         }}
       >
         {expandCollapseIcon}
@@ -116,7 +104,6 @@ function FrameTitlebar({
         title={isFullscreen ? 'Close fullscreen' : 'Fullscreen'}
         onClick={() => {
           fullscreenToggle()
-          trackFullscreenToggle()
         }}
       >
         {fullscreenIcon}
@@ -142,20 +129,12 @@ const mapStateToProps = (
 
 type DispatchProps = {
   togglePinning: (id: string, isPinned: boolean) => void
-  trackFullscreenToggle: () => void
-  trackCollapseToggle: () => void
   closeAndCancelRequest: (request: BrowserRequest | null) => Promise<void>
 }
 const mapDispatchToProps = (
   dispatch: Dispatch<Action>,
   ownProps: FrameTitleBarBaseProps
 ): DispatchProps => ({
-  trackFullscreenToggle: () => {
-    dispatch({ type: TRACK_FULLSCREEN_TOGGLE })
-  },
-  trackCollapseToggle: () => {
-    dispatch({ type: TRACK_COLLAPSE_TOGGLE })
-  },
   closeAndCancelRequest: async (request: BrowserRequest | null) => {
     if (request && request.status === REQUEST_STATUS_PENDING) {
       dispatch(cancelRequest(ownProps.frame.requestId))

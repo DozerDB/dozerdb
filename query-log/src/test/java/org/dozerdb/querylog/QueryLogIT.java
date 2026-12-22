@@ -12,10 +12,11 @@ package org.dozerdb.querylog;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
-import java.time.Duration;
-import java.time.Instant;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 import java.util.regex.Pattern;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -136,29 +137,53 @@ class QueryLogIT {
 
     @Test
     void aFailingQueryWritesAnErrorEntryEndingWithTheReasonFollowedByAStackTrace() {
-        String query = "MATCH (n) RETURN missingVariable";
+        String query = "UNWIND [0] AS zero RETURN 1 / zero AS failingDivision";
         try (Session session = driver.session()) {
             assertThatThrownBy(() -> session.run(query).consume()).isInstanceOf(ClientException.class);
         }
         runSentinel("neo4j");
 
-        String entry = queryLog.awaitEntryContaining(" ERROR id:");
+        String entry = queryLog.awaitEntryWhere(
+                "the failed-query entry", candidate -> candidate.contains(" ERROR id:") && candidate.contains(query));
         List<String> lines = List.of(entry.split("\n"));
         assertThat(lines.get(0))
                 .as("the failed-query line ends with the reason: %s", lines.get(0))
                 .matches(".* ERROR id:\\d+ - transaction id:-?\\d+ - .* - " + Pattern.quote(query)
-                        + " - \\{\\} - runtime=null - \\{\\} - Variable `missingVariable` not defined.*");
-        // Neo4j's message continues over the next lines (the query and a caret); the stack trace follows them.
+                        + " - \\{\\} - runtime=\\w+ - \\{\\} - / by zero.*");
         assertThat(lines)
                 .as("a stack trace follows the line: %s", entry)
-                .anyMatch(line -> line.contains("Exception: Variable `missingVariable` not defined"))
+                .anyMatch(line -> line.contains("Exception: / by zero"))
                 .anyMatch(line -> line.matches("\\s+at org\\.neo4j\\..*"));
         assertThat(queryLog.endEntriesContaining(query))
                 .as("one failed-query entry")
                 .hasSize(1);
+    }
+
+    @Test
+    void aQueryThatFailsToCompileHasNoStartEntryAndItsErrorEntryWithholdsTheText() {
+        String query = "MATCH (n) RETURN missingVariable";
+        String tag = "missing_" + UUID.randomUUID().toString().replace("-", "");
+        String value = "value-" + UUID.randomUUID();
+        try (Session session = driver.session()) {
+            assertThatThrownBy(() -> session.run(query, Map.of(tag, value)).consume())
+                    .isInstanceOf(ClientException.class);
+        }
+        runSentinel("neo4j");
+
+        List<String> entries = queryLog.endEntriesContaining(tag);
+        assertThat(entries).as("one failed-query entry").hasSize(1);
+        assertThat(entries.get(0))
+                .as(
+                        "the text withheld, the parameter obfuscated, the status last and no stack trace: %s",
+                        entries.get(0))
+                .matches(".* ERROR id:\\d+ - transaction id:-?\\d+ - .* - "
+                        + Pattern.quote(WithheldEntryIT.WITHHELD + " - {" + tag + ": '******'}")
+                        + " - runtime=null - \\{\\} - \\w{5}: error: [^\n]*")
+                .doesNotContain("missingVariable")
+                .doesNotContain(value);
         // Neo4j fires startExecution only once a query is parsed, so a query that fails to compile has no start entry
         // at VERBOSE unless early_raw_logging_enabled moves it to startProcessing (EarlyRawLoggingIT).
-        assertThat(queryLog.startEntriesContaining(query)).isEmpty();
+        assertThat(queryLog.startEntriesContaining(tag)).isEmpty();
     }
 
     /** Runs a sentinel query on {@code database} and waits for its entry, so that absences can be judged. */
@@ -175,19 +200,11 @@ class QueryLogIT {
     private static void createDatabase(String name) {
         try (Session session = driver.session(SessionConfig.forDatabase("system"))) {
             session.run("CREATE DATABASE " + name).consume();
-            Instant deadline = Instant.now().plus(Duration.ofSeconds(30));
-            while (true) {
-                boolean online = session.run("SHOW DATABASE " + name + " YIELD currentStatus").stream()
-                        .anyMatch(
-                                record -> record.get("currentStatus").asString().equals("online"));
-                if (online) {
-                    return;
-                }
-                assertThat(Instant.now())
-                        .as("database " + name + " comes online")
-                        .isBefore(deadline);
-                Thread.onSpinWait();
-            }
+            WaitLimit.until(
+                    "database " + name + " is online",
+                    () -> session.run("SHOW DATABASE " + name + " YIELD currentStatus").stream()
+                            .anyMatch(record ->
+                                    record.get("currentStatus").asString().equals("online")));
         }
     }
 }

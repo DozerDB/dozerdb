@@ -11,16 +11,17 @@ package org.dozerdb.metrics.inventory;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.TreeMap;
-import java.util.concurrent.TimeUnit;
 import javax.management.ObjectName;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.exporters.JmxExporter;
 import org.dozerdb.metrics.settings.MetricsSettings;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.Test;
 import org.neo4j.configuration.helpers.GlobbingPattern;
 import org.neo4j.graphdb.GraphDatabaseService;
@@ -63,20 +64,15 @@ class InventoryConformanceIT {
 
     /** The online databases once the named one is among them; DozerDB does not accept {@code CREATE DATABASE ... WAIT}. */
     private static List<String> awaitOnline(GraphDatabaseService system, String database) {
-        long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
-        List<String> online = onlineDatabases(system);
-        while (!online.contains(database)) {
-            if (System.nanoTime() > deadline) {
-                throw new AssertionError(database + " did not come online; online databases: " + online);
-            }
-            try {
-                Thread.sleep(100);
-            } catch (InterruptedException e) {
-                Thread.currentThread().interrupt();
-                throw new AssertionError(e);
-            }
-            online = onlineDatabases(system);
-        }
+        List<String> online = new ArrayList<>();
+        WaitLimit.until(
+                database + " is online",
+                () -> {
+                    online.clear();
+                    online.addAll(onlineDatabases(system));
+                    return online.contains(database);
+                },
+                () -> database + " did not come online; online databases: " + online);
         return online;
     }
 

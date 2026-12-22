@@ -33,9 +33,8 @@ import org.neo4j.kernel.internal.GraphDatabaseAPI;
 
 /**
  * The procedure is admin-only: the kernel refuses a caller whose security context does not grant admin procedures,
- * before the procedure runs, and the configuration stays as it was. In Community's security model, which DozerDB
- * uses, every authenticated user holds full DBMS rights, so the refusal is exercised through the embedded API with a
- * security context that denies admin procedures the way a role-based context would for a user without the privilege.
+ * before the procedure runs, and the configuration stays as it was. This embedded context regression supplements
+ * NativeAdminProcedureIT, which proves reader refusal and administrator success through real native Bolt logins.
  */
 class AdminOnlyIT {
 

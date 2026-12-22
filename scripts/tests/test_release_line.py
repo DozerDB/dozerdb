@@ -1,3 +1,11 @@
+# Copyright (c) DozerDB
+# ALL RIGHTS RESERVED.
+#
+# DozerDb is free software: you can redistribute it and/or modify
+# it under the terms of the GNU General Public License as published by
+# the Free Software Foundation, either version 3 of the License, or
+# (at your option) any later version.
+
 """The line manifest (release-line.toml) as scripts/release_line.py reads it."""
 import json
 import pathlib
@@ -18,15 +26,28 @@ image = "graphstack/dozerdb:2026.10.0-1.0.0"
 docker_series = "2026.10"
 local_image = "dozerdb:calendar-local"
 gds_version = "2026.10.0"
+java_minimum = "21.0.13.1+2"
+security_acceptance = true
 
 [checks]
 jars = true
+java-runtime = false
 smoke-plugin = true
 smoke-distribution = true
 smoke-docker = true
 metrics = false
 query-log = true
+secure-connectors = true
+recovery = true
 docker-plugins = true
+plugin-authorization = true
+sso-quickstart = true
+outgoing-traffic = true
+oidc-fixture = true
+oidc-java = true
+oidc-browser = true
+oidc-http = true
+oidc-lifecycle = true
 stack-metrics = false
 cypher-flow = true
 browser-flow = true
@@ -54,10 +75,15 @@ class ManifestTests(unittest.TestCase):
         self.assertEqual(manifest.image, 'graphstack/dozerdb:2026.10.0-1.0.0')
         self.assertEqual(manifest.docker_series, '2026.10')
         self.assertEqual(manifest.gds_version, '2026.10.0')
+        self.assertEqual(manifest.java_minimum, '21.0.13.1+2')
         self.assertEqual(manifest.checks, {
-            'jars': True, 'smoke-plugin': True, 'smoke-distribution': True, 'smoke-docker': True,
-            'metrics': False, 'query-log': True, 'docker-plugins': True, 'stack-metrics': False, 'cypher-flow': True,
+            'jars': True, 'java-runtime': False, 'smoke-plugin': True, 'smoke-distribution': True, 'smoke-docker': True,
+            'metrics': False, 'query-log': True, 'secure-connectors': True, 'recovery': True,
+            'docker-plugins': True, 'plugin-authorization': True, 'sso-quickstart': True, 'outgoing-traffic': True, 'stack-metrics': False,
+            'oidc-fixture': True,
+            'oidc-java': True, 'oidc-browser': True, 'oidc-http': True, 'oidc-lifecycle': True, 'cypher-flow': True,
             'browser-flow': True})
+        self.assertIs(manifest.security_acceptance, True)
 
     def test_the_distribution_version_is_the_tag_and_the_dozerdb_version_joined_by_a_hyphen(self):
         self.assertEqual(release_line.parse_manifest(CALENDAR).distribution_version, '2026.10.0-1.0.0')
@@ -163,6 +189,19 @@ class ManifestErrorTests(unittest.TestCase):
         with_security = CALENDAR + 'security = false\n'
         manifest = release_line.parse_manifest(with_security, known_checks=(*release_checks.NAMES, 'security'))
         self.assertIs(manifest.checks['security'], False)
+
+    def test_whether_the_line_requires_security_acceptance_is_declared(self):
+        self.assertRejected(CALENDAR.replace('security_acceptance = true\n', ''), 'security_acceptance', 'missing',
+                            'true or false')
+
+    def test_the_security_acceptance_declaration_is_a_boolean(self):
+        self.assertRejected(CALENDAR.replace('security_acceptance = true', 'security_acceptance = "yes"'),
+                            'security_acceptance', 'true or false')
+
+    def test_a_line_may_declare_that_it_does_not_require_security_acceptance_yet(self):
+        manifest = release_line.parse_manifest(CALENDAR.replace('security_acceptance = true',
+                                                                'security_acceptance = false'))
+        self.assertIs(manifest.security_acceptance, False)
 
     def test_a_check_switch_is_a_boolean(self):
         self.assertRejected(CALENDAR.replace('jars = true', 'jars = "yes"'), 'checks.jars', 'true or false')
@@ -275,6 +314,23 @@ class PinTests(unittest.TestCase):
         self.assertEqual(release_line.read_config(), config)
 
 
+class SecurityAcceptanceTests(unittest.TestCase):
+    """The checked-in manifest of a line that requires security acceptance switches every security row on."""
+
+    def test_a_line_that_requires_security_acceptance_runs_every_security_row(self):
+        manifest = release_line.load_manifest(release_line.MANIFEST)
+        if not manifest.security_acceptance:
+            self.skipTest(f'line {manifest.line} does not require security acceptance yet')
+        security = [check.name for check in release_checks.CHECKS if check.security]
+        self.assertEqual([name for name in security if not manifest.checks[name]], [])
+
+    def test_the_calendar_line_requires_security_acceptance(self):
+        manifest = release_line.load_manifest(release_line.MANIFEST)
+        if manifest.line != 'calendar':
+            self.skipTest('an LTS line declares it when its security port lands')
+        self.assertIs(manifest.security_acceptance, True)
+
+
 class CheckedManifestTests(unittest.TestCase):
     """Every script that relies on the manifest loads it the same way: valid, and in agreement with the pins."""
 
@@ -329,12 +385,20 @@ class DefaultImageTests(unittest.TestCase):
 
     def test_without_a_name_the_line_local_image(self):
         self.manifest.write_text(with_the_checkout_pins(CALENDAR))
-        self.assertEqual(release_line.default_image(None, self.manifest), 'dozerdb:calendar-local')
+        self.assertEqual(release_line.default_image(None, self.manifest, {}), 'dozerdb:calendar-local')
+        self.assertEqual(release_line.default_image(None, self.manifest, {'DOZERDB_LOCAL_IMAGE': ''}),
+                         'dozerdb:calendar-local')
+
+    def test_without_a_name_the_local_image_the_environment_names_for_this_build(self):
+        self.manifest.write_text(with_the_checkout_pins(CALENDAR))
+        environ = {'DOZERDB_LOCAL_IMAGE': 'dozerdb:calendar-run-7'}
+        self.assertEqual(release_line.default_image(None, self.manifest, environ), 'dozerdb:calendar-run-7')
+        self.assertEqual(release_line.default_image('dozerdb:other', self.manifest, environ), 'dozerdb:other')
 
     def test_a_broken_manifest_stops_the_script_naming_the_file_and_field(self):
         self.manifest.write_text(CALENDAR.replace('local_image = "dozerdb:calendar-local"\n', ''))
         with self.assertRaises(SystemExit) as raised:
-            release_line.default_image(None, self.manifest)
+            release_line.default_image(None, self.manifest, {})
         self.assertEqual(str(raised.exception), f'line manifest {self.manifest}: local_image: missing')
 
     def test_no_script_or_nx_target_falls_back_to_the_retired_shared_tag(self):

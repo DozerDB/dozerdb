@@ -15,7 +15,7 @@ import org.dozerdb.metrics.adapter.TransactionStats;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database transaction metrics (Operations Manual 2026.10, "Database transaction metrics"): the
+ * Database transaction metrics (Operations Manual 2026.11, "Database transaction metrics"): the
  * {@code transaction.*} rows of one database. The counts are Neo4j's own monotonic counters
  * ({@code DatabaseTransactionStats}) and the transaction ids those of the database's {@code TransactionIdStore},
  * exposed as counters read at report time; the active counts are gauges over the same object. The two transaction

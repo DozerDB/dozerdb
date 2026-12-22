@@ -251,6 +251,14 @@ class PluginContentsTests(SyntheticJarTestCase):
     def test_the_shade_of_the_five_modules_passes(self):
         self.check(shaded(*self.MODULES))
 
+    def test_a_plugin_that_shaded_another_build_s_browser_fails(self):
+        # Checkouts that share a Maven repository: the shade took a Browser JAR other than this checkout's build.
+        plugin = shaded(*self.MODULES)
+        name = next(entry for entry in BROWSER if entry.startswith('browser/') and not entry.endswith('/'))
+        plugin[name] = b'another checkout\'s Browser'
+        with self.assertRaisesRegex(AssertionError, f'Shade lost or changed {name}'):
+            self.check(plugin)
+
     def test_a_plugin_without_the_query_log_classes_fails(self):
         plugin = {name: data for name, data in shaded(*self.MODULES).items()
                   if not name.startswith('org/dozerdb/querylog/')}

@@ -3,7 +3,7 @@
  "generated_from": "grafana.com public API, catalogue pages 1-102 of /api/dashboards?orderBy=downloads&direction=desc&pageSize=100, fetched 2026-10-30T03:13Z",
  "selection_rule": "dashboards whose name, slug, description or readme mention neo4j; the two with the most downloads that target self-managed Neo4j over Prometheus",
  "expectation_tags": {
-  "data-with-default-filter": "every metric the expression reads is documented in the Operations Manual 2026.10, DozerDB emits it and the verbatim 2026.10 default server.metrics.filter admits it: the replay requires at least one series",
+  "data-with-default-filter": "every metric the expression reads is documented in the Operations Manual 2026.11, DozerDB emits it and the verbatim 2026.11 default server.metrics.filter admits it: the replay requires at least one series",
   "data-only-if-filter-widened": "every metric is documented and emitted, but at least one is outside the default filter (page_cache.pins, transaction.started, vm.gc.count.*, log.*, ...): data only with server.metrics.filter widened",
   "not-applicable-clustering": "Raft or store-copy metrics that a single-instance server never emits: the replay requires no series",
   "not-a-neo4j-metric": "Prometheus's own `up` or a custom procedure metric of the dashboard author: not DozerDB's to emit",

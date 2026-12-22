@@ -14,7 +14,7 @@ import java.lang.management.ThreadMXBean;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM threads metrics (Operations Manual 2026.10, "JVM threads metrics"): {@code vm.threads}, the live platform
+ * JVM threads metrics (Operations Manual 2026.11, "JVM threads metrics"): {@code vm.threads}, the live platform
  * threads, daemon and non-daemon, read from the platform {@link ThreadMXBean}, global. The manual's second row,
  * {@code vm.threads.virtual}, is not registered: Java 21 exposes no count of live virtual threads (the
  * {@code ThreadMXBean} counts platform threads only and {@code jdk.management.VirtualThreadSchedulerMXBean} arrives

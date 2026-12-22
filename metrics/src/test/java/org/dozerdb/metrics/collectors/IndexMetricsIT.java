@@ -31,7 +31,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The database index metrics (Operations Manual 2026.10, "Database index metrics") as an administrator observes
+ * The database index metrics (Operations Manual 2026.11, "Database index metrics") as an administrator observes
  * them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.index.<type>.<metric>")}. Each test
  * creates an index of one type on its own label, populates it, confirms with {@code EXPLAIN} that a query is
  * planned through it, runs the query and watches the type's {@code populated} and {@code queried} counters rise,
@@ -200,7 +200,7 @@ class IndexMetricsIT {
     }
 
     /**
-     * Index metrics follow the database (Operations Manual 2026.10: "Database metrics are only available during the
+     * Index metrics follow the database (Operations Manual 2026.11: "Database metrics are only available during the
      * lifetime of the database"): a created database has its own twelve counters, which count its own indexes only;
      * they disappear while it is stopped and come back when it starts, and a dropped database takes them away.
      * Neo4j keeps the counters in memory per database object ({@code DatabaseIndexStats}), which DozerDB keeps across

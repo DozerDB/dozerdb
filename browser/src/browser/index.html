@@ -1,7 +1,9 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
+    <!-- An authorization response that arrives in the query must not travel on in Referer headers. -->
+    <meta name="referrer" content="no-referrer" />
     <title>Neo4j Browser</title>
     <style>
       * {

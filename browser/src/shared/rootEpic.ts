@@ -86,13 +86,6 @@ import {
   syncGrassEpic,
   syncItemsEpic
 } from './modules/sync/syncDuck'
-import {
-  trackCommandUsageEpic,
-  trackErrorFramesEpic,
-  trackPreviewEpic,
-  trackReduxActionsEpic,
-  udcStartupEpic
-} from './modules/udc/udcDuck'
 
 export default combineEpics(
   handleCommandEpic,
@@ -140,15 +133,10 @@ export default combineEpics(
   syncFoldersEpic,
   syncGrassEpic,
   credentialsTimeoutEpic,
-  udcStartupEpic,
   ensureMaxFramesEpic,
   getCurrentUserEpic,
   clearCurrentUserOnDisconnectEpic,
-  trackCommandUsageEpic,
-  trackErrorFramesEpic,
-  trackReduxActionsEpic,
   initializeCypherEditorEpic,
   updateEditorSupportSchemaEpic,
-  fetchRemoteGuideEpic,
-  trackPreviewEpic
+  fetchRemoteGuideEpic
 )

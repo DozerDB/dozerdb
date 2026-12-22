@@ -40,15 +40,7 @@ test('Settings renders with strange characters in display name', () => {
 
   // When
   const { container } = render(
-    <UserSettings
-      settings={settings}
-      visualSettings={visualSettings}
-      telemetrySettings={{
-        allowUserStats: false,
-        allowCrashReporting: false,
-        source: 'BROWSER_SETTING'
-      }}
-    />
+    <UserSettings settings={settings} visualSettings={visualSettings} />
   )
 
   // Then

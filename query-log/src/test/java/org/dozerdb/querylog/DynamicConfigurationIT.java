@@ -104,7 +104,7 @@ class DynamicConfigurationIT {
     @Test
     void atInfoAFailureIsWrittenWhateverTheThreshold() {
         setLevel(LogQueryLevel.INFO, THRESHOLD);
-        String query = "MATCH (n) RETURN failsFastAtInfo";
+        String query = "UNWIND [0] AS zero RETURN 1 / zero AS failsFastAtInfo";
         try (Session session = driver.session()) {
             assertThatThrownBy(() -> session.run(query).consume()).isInstanceOf(ClientException.class);
         }
@@ -112,8 +112,7 @@ class DynamicConfigurationIT {
         String entry = queryLog.awaitEntryContaining(query);
         assertThat(entry.lines().findFirst().orElseThrow())
                 .as("a failed-query entry at ERROR, without the id: prefix: %s", entry)
-                .matches(
-                        "^\\S+ \\S+ ERROR transaction id:-?\\d+ - \\d+ ms: .* - Variable `failsFastAtInfo` not defined.*");
+                .matches("^\\S+ \\S+ ERROR transaction id:-?\\d+ - \\d+ ms: .* - / by zero.*");
     }
 
     @Test

@@ -10,10 +10,11 @@
 package org.dozerdb.querylog.entry;
 
 import static org.dozerdb.querylog.entry.Rendering.appendText;
+import static org.dozerdb.querylog.entry.Rendering.name;
 
 /**
  * Renders a query entry as the {@code %m} of the plain-text line Neo4j's {@code PatternLayout} writes to
- * {@code query.log}; the layout adds the timestamp and the level. The grammar is the Operations Manual 2026.10's
+ * {@code query.log}; the layout adds the timestamp and the level. The grammar is the Operations Manual 2026.11's
  * newest example for the segments it documents and DozerDB's own shape for the rest, segments joined by {@code " - "} except
  * the colon after the elapsed time and the tab between the source and the database:
  *
@@ -65,7 +66,7 @@ public final class PlainTextRenderer {
         line.append('\t');
         appendText(line, entry.database());
         line.append(" - ");
-        appendText(line, entry.executingUser());
+        appendText(line, name(entry.executingUser()));
         line.append(" - ");
         appendText(line, entry.queryText());
         if (entry.parameters() != null) {

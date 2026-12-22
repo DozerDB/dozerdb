@@ -147,7 +147,6 @@ export type ClientSettings = {
   remoteContentHostnameAllowlist: string
   retainConnectionCredentials: boolean
   retainEditorHistory: boolean
-  allowTelemetry: boolean
   authEnabled: boolean
   metricsNamespacesEnabled: boolean
   metricsPrefix: string
@@ -185,7 +184,6 @@ export const initialClientSettings: ClientSettings = {
   remoteContentHostnameAllowlist: 'guides.neo4j.com, localhost',
   retainConnectionCredentials: false, // default is true, but set to false until settings read
   retainEditorHistory: false, // default is true, but set to false until settings read
-  allowTelemetry: true, // default is true. Renamed to client.allow_telemetry after 5.0
   authEnabled: true, // default is true
   metricsNamespacesEnabled: false, // pre 5.0: default is false, from and after 5.0: settings removed, always true
   metricsPrefix: 'neo4j' // default is 'neo4j', Renamed to server.metrics.prefix after 5.0
@@ -317,9 +315,6 @@ export const getAvailableSettings = (state: any): ClientSettings =>
   (state[NAME] || initialState).settings
 export const getAllowOutgoingConnections = (state: any) =>
   getAvailableSettings(state).allowOutgoingConnections
-export const getClientsAllowTelemetry = (state: GlobalState): boolean =>
-  getAvailableSettings(state).allowTelemetry ??
-  initialState.settings.allowTelemetry
 export const credentialsTimeout = (state: any) =>
   getAvailableSettings(state).credentialTimeout || 0
 export const getRemoteContentHostnameAllowlist = (state: GlobalState): string =>

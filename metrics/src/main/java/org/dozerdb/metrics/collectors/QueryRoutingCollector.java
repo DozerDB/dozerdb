@@ -15,7 +15,7 @@ import org.dozerdb.metrics.adapter.QueryRoutings.QueryRoutingEvents;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Query routing metrics (Operations Manual 2026.10, "Query routing metrics"): the {@code routing.query.count.*} rows,
+ * Query routing metrics (Operations Manual 2026.11, "Query routing metrics"): the {@code routing.query.count.*} rows,
  * global, one event counter per place Neo4j's query router can send a query. Each routing decision is one increment
  * on the routing thread, the only work metrics add there; the listener is removed when the collector is retired. On a single
  * instance every routed query is local: there is no other cluster member, and Community has no remote database

@@ -16,13 +16,12 @@ import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.function.Predicate;
 import java.util.regex.Pattern;
+import org.dozerdb.test.WaitLimit;
 import org.neo4j.configuration.GraphDatabaseSettings;
 import org.neo4j.harness.Neo4j;
 
@@ -38,7 +37,6 @@ public final class QueryLogFile {
     /** The {@code %m} prefix of a start entry. */
     public static final String START_PREFIX = "Query started: ";
 
-    private static final Duration TIMEOUT = Duration.ofSeconds(30);
     private static final Pattern ENTRY_START =
             Pattern.compile("^\\d{4}-\\d{2}-\\d{2} \\d{2}:\\d{2}:\\d{2}\\.\\d{3}[+-]\\d{4} ");
     private static final ObjectMapper JSON = new ObjectMapper();
@@ -70,11 +68,13 @@ public final class QueryLogFile {
     }
 
     /**
-     * A sentinel query that fails to compile (an undefined variable), for a server whose detail level is {@code INFO}
-     * with a threshold: a successful sentinel would be hidden there, a failure is written whatever the threshold.
+     * A sentinel query that fails while running (a division by zero), for a server whose detail level is {@code INFO}
+     * with a threshold: a successful sentinel would be hidden there, a failure is written whatever the threshold. It
+     * fails once parsed, so its entry carries its text (a statement that does not parse has its text withheld).
      */
     public static String failingSentinelQuery() {
-        return "RETURN sentinel_" + UUID.randomUUID().toString().replace("-", "");
+        return "UNWIND [0] AS zero RETURN 1 / zero AS sentinel_"
+                + UUID.randomUUID().toString().replace("-", "");
     }
 
     /** Every entry in the file right now; an absent file has none. */
@@ -125,34 +125,22 @@ public final class QueryLogFile {
 
     /** Waits until at least one entry contains {@code text} and returns the first; fails after the timeout. */
     public String awaitEntryContaining(String text) {
-        Instant deadline = Instant.now().plus(TIMEOUT);
-        while (true) {
-            List<String> matching = entriesContaining(text);
-            if (!matching.isEmpty()) {
-                return matching.get(0);
-            }
-            if (Instant.now().isAfter(deadline)) {
-                throw new AssertionError("Timed out after " + TIMEOUT + " waiting for an entry containing '" + text
-                        + "' in " + path + "; entries so far:\n" + String.join("\n", entries()));
-            }
-            pause();
-        }
+        List<String> matching = new ArrayList<>();
+        WaitLimit.until(
+                "an entry contains '" + text + "' in " + path,
+                () -> matching.addAll(entriesContaining(text)),
+                () -> "entries so far:\n" + String.join("\n", entries()));
+        return matching.get(0);
     }
 
     /** Waits until at least one entry satisfies {@code condition} and returns the first; fails after the timeout. */
     public String awaitEntryWhere(String description, Predicate<String> condition) {
-        Instant deadline = Instant.now().plus(TIMEOUT);
-        while (true) {
-            List<String> matching = entries().stream().filter(condition).toList();
-            if (!matching.isEmpty()) {
-                return matching.get(0);
-            }
-            if (Instant.now().isAfter(deadline)) {
-                throw new AssertionError("Timed out after " + TIMEOUT + " waiting for " + description + " in " + path
-                        + "; entries so far:\n" + String.join("\n", entries()));
-            }
-            pause();
-        }
+        List<String> matching = new ArrayList<>();
+        WaitLimit.until(
+                "there is " + description + " in " + path,
+                () -> matching.addAll(entries().stream().filter(condition).toList()),
+                () -> "entries so far:\n" + String.join("\n", entries()));
+        return matching.get(0);
     }
 
     /** Every entry of a file written by the JSON layout: one JSON object per line; a line that is not one fails. */
@@ -185,18 +173,12 @@ public final class QueryLogFile {
 
     /** Waits until at least one JSON entry satisfies {@code condition} and returns the first; fails after the timeout. */
     public JsonNode awaitJsonEntryWhere(String description, Predicate<JsonNode> condition) {
-        Instant deadline = Instant.now().plus(TIMEOUT);
-        while (true) {
-            List<JsonNode> matching = jsonEntriesWhere(condition);
-            if (!matching.isEmpty()) {
-                return matching.get(0);
-            }
-            if (Instant.now().isAfter(deadline)) {
-                throw new AssertionError("Timed out after " + TIMEOUT + " waiting for a JSON entry where " + description
-                        + " in " + path + "; entries so far:\n" + String.join("\n", readLines()));
-            }
-            pause();
-        }
+        List<JsonNode> matching = new ArrayList<>();
+        WaitLimit.until(
+                "a JSON entry where " + description + " is in " + path,
+                () -> matching.addAll(jsonEntriesWhere(condition)),
+                () -> "entries so far:\n" + String.join("\n", readLines()));
+        return matching.get(0);
     }
 
     private List<String> readLines() {
@@ -204,15 +186,6 @@ public final class QueryLogFile {
             return Files.readAllLines(path, StandardCharsets.UTF_8);
         } catch (IOException e) {
             throw new UncheckedIOException(e);
-        }
-    }
-
-    private static void pause() {
-        try {
-            Thread.sleep(20);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw new AssertionError("Interrupted while waiting for query.log", e);
         }
     }
 }

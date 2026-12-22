@@ -16,7 +16,7 @@ import org.dozerdb.metrics.adapter.BoltMonitors.BoltConnectionEvents;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Bolt metrics (Operations Manual 2026.10, "Bolt metrics"): the {@code bolt.*} rows, global. Neo4j's Bolt server
+ * Bolt metrics (Operations Manual 2026.11, "Bolt metrics"): the {@code bolt.*} rows, global. Neo4j's Bolt server
  * only fires events for them, so this collector keeps the counts itself: event counters incremented on the Bolt
  * thread that fires the event, the only work metrics add there, by one per message or response and by the milliseconds a timing
  * event carries; lock-free adders for the connection events, from which the running and idle gauges are derived; and

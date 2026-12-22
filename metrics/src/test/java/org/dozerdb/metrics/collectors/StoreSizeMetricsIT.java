@@ -27,7 +27,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The database store size metrics (Operations Manual 2026.10, "Database store size metrics") as an administrator
+ * The database store size metrics (Operations Manual 2026.11, "Database store size metrics") as an administrator
  * observes them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.store.size.<metric>")}. The
  * server runs with the default {@code server.metrics.filter}, whose {@code *store.size*} entry admits the three
  * rows, and checkpoints on its scheduler after every transaction ({@code db.checkpoint.interval.tx=1}, checked
@@ -75,9 +75,13 @@ class StoreSizeMetricsIT {
     }
 
     /**
-     * Two megabytes of string properties: the commit appends them to the transaction log, so the full size grows at
-     * once, and the checkpoint that follows flushes the string store's new pages to disk, so the database size grows
-     * too.
+     * Two megabytes of string properties: the checkpoint that follows the commit flushes the string store's new pages
+     * to disk, so the database size grows, and the full size, which covers the store files, grows with it. Neither
+     * has to have grown when the commit returns: the store files grow at the flush, and the transaction log, which the
+     * commit appends to, grows on disk only where Neo4j has not preallocated it ({@code db.tx_log.preallocate}, which
+     * takes effect on Linux). The two sizes before the write are read one after the other, and a checkpoint of earlier
+     * work may flush between the two reads, so the test waits until both have grown rather than reading one as soon
+     * as the other has.
      */
     @Test
     void writingDataGrowsTheFullSizeAndTheDatabaseSizeOnceTheCheckpointFlushesIt() {
@@ -93,12 +97,17 @@ class StoreSizeMetricsIT {
         }
 
         Await.until(
-                "store.size.database grows once the checkpoint flushes the written pages",
-                () -> gauge("database") > database);
+                "store.size.database and store.size.full grow once the checkpoint flushes the written pages",
+                () -> gauge("database") > database && gauge("full") > full);
+        assertThat(gauge("database"))
+                .as("store.size.database grows with the store")
+                .isGreaterThan(database);
         assertThat(gauge("full"))
                 .as("store.size.full grows with the logs and the store")
                 .isGreaterThan(full);
-        assertThat(gauge("full")).as("full still covers database").isGreaterThanOrEqualTo(gauge("database"));
+        // The store files only grow, so the full size read second covers the database size read first.
+        long databaseNow = gauge("database");
+        assertThat(gauge("full")).as("full still covers database").isGreaterThanOrEqualTo(databaseNow);
     }
 
     /**

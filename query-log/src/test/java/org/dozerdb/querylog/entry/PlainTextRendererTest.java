@@ -232,4 +232,30 @@ class PlainTextRendererTest {
         assertThat(PlainTextRenderer.render(entry))
                 .endsWith(" - {missing: <null>, nested: {flag: true}, ratio: 0.5, retries: 3, tags: ['a', 'b']}");
     }
+
+    /**
+     * A user name an identity provider supplied may hold a C1 control, a Unicode line or paragraph separator or a
+     * bidirectional control. The log shows each as {@code \}{@code uXXXX}, so the name cannot split or reorder
+     * what an operator reads; every other character is written as it is.
+     */
+    @Test
+    void aUserNameWithLineChangingCharactersIsWrittenEscaped() {
+        QueryEntry entry =
+                tomHanksOnBolt().executingUser("ali\u0085c\u2028e\u202Ex\u200D").build();
+
+        assertThat(PlainTextRenderer.render(entry))
+                .contains("\tneo4j - " + "ali\\u0085c\\u2028e\\u202ex\u200D" + " - " + TOM_HANKS);
+    }
+
+    /**
+     * The query log and the security log escape the same characters. This module does not depend on the core module
+     * at run time, so each has its own list; this test fails when one changes without the other.
+     */
+    @Test
+    void theQueryLogEscapesExactlyTheCharactersTheSecurityLogEscapes() {
+        for (int c = Character.MIN_VALUE; c <= Character.MAX_VALUE; c++) {
+            String name = "a" + (char) c + "b";
+            assertThat(Rendering.name(name)).as("U+%04X", c).isEqualTo(org.dozerdb.security.OperatorText.escape(name));
+        }
+    }
 }

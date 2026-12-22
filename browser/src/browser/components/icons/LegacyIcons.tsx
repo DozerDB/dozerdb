@@ -26,8 +26,7 @@ import appWindowCode from './svgs/app-window-code.svg'
 import arrowLeft from './svgs/arrow-left.svg'
 import arrowRight from './svgs/arrow-right.svg'
 import backArrow from './svgs/back-arrow.svg'
-import cannyFeedback from './svgs/canny-feedback.svg'
-import cannyNotifications from './svgs/canny-notifications.svg'
+import feedback from './svgs/feedback.svg'
 import cloudCheck from './svgs/cloud-check.svg'
 import cloudRemove from './svgs/cloud-remove.svg'
 import cog from './svgs/cog.svg'
@@ -403,13 +402,7 @@ export const SavedScriptsCollapseMenuIcon = (): JSX.Element => (
   <IconContainer className="fa fa-caret-down" />
 )
 
-export const CannyFeedbackIcon = (): JSX.Element => (
-  <IconContainer icon={cannyFeedback} />
-)
-
-export const CannyNotificationsIcon = (): JSX.Element => (
-  <IconContainer icon={cannyNotifications} />
-)
+export const FeedbackIcon = (): JSX.Element => <IconContainer icon={feedback} />
 
 export const BackIcon = ({ width }: WidthProps): JSX.Element => (
   <IconContainer width={width} icon={backArrow} />

@@ -33,7 +33,7 @@ class InventoryFormatTest {
     private static final String HEADER = "section\tname_template\ttype\tunit\tscope\tscope_inferred\tlifecycle\ttier"
             + "\treason\tformat_provenance\tdocs_anchor\tdeprecated\ttype_rule\tnotes";
     private static final String ANCHOR =
-            "https://neo4j.com/docs/operations-manual/2026.10/monitoring/metrics/reference/#jvm-heap-metrics";
+            "https://neo4j.com/docs/operations-manual/2026.11/monitoring/metrics/reference/#jvm-heap-metrics";
 
     @Test
     void aRowIsReadByColumnName() throws IOException {

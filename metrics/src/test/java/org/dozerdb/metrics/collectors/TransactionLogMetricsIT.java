@@ -24,7 +24,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The database transaction log metrics (Operations Manual 2026.10, "Database transaction log metrics") as an
+ * The database transaction log metrics (Operations Manual 2026.11, "Database transaction log metrics") as an
  * administrator observes them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.log.<metric>")}.
  * The server rotates its transaction log at the smallest allowed size (128 KiB), so that a few transactions carrying
  * 16 KiB strings rotate it; each test provokes the event on the default database and reads the metrics through the

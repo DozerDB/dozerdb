@@ -30,6 +30,7 @@ import urllib.request
 from pathlib import Path
 
 import metrics_lifecycle
+import wait_limit
 
 ROOT = Path(__file__).resolve().parent.parent
 FLOW = ROOT / 'scripts/fixtures/constraints-test.cypher'
@@ -69,10 +70,10 @@ def schema_then_data(statements):
     return schema, [item for item in statements if not SCHEMA.match(item[0].lstrip())]
 
 
-def poll(probe, done, seconds=60.0, interval=0.5, clock=time.monotonic, sleep=time.sleep):
-    """Call probe every interval until done(its answer) or seconds have passed; return the last answer, which
-    the flow reports when it is not the awaited one."""
-    deadline = clock() + seconds
+def poll(probe, done, seconds=None, interval=0.5, clock=time.monotonic, sleep=time.sleep):
+    """Call probe every interval until done(its answer) or seconds (by default the wait limit) have passed; return
+    the last answer, which the flow reports when it is not the awaited one."""
+    deadline = clock() + (wait_limit.seconds(at_least=60) if seconds is None else seconds)
     while True:
         answer = probe()
         remaining = deadline - clock()
@@ -95,9 +96,10 @@ def metrics_checker(url, database):
         print(f'FAIL     Prometheus at {url}: {exc}')
         print('RESULT FAIL (Prometheus not available)')
         sys.exit(1)
+    checker = metrics_lifecycle.Lifecycle(fixture, database, query, interval, minimum=wait_limit.seconds())
     print(f'metrics  {len(fixture.assertions)} lifecycle assertions from {LIFECYCLE.relative_to(ROOT)}, Prometheus '
-          f'{url} scraping every {interval:g} s, bound {fixture.timeout_scrape_intervals * interval:g} s')
-    return metrics_lifecycle.Lifecycle(fixture, database, query, interval)
+          f'{url} scraping every {interval:g} s, bound {checker.timeout:g} s')
+    return checker
 
 
 def main():
@@ -131,7 +133,7 @@ def main():
         body = json.dumps({'statements': [{'statement': statement}]}).encode()
         request = urllib.request.Request(f'{args.base}/db/{database or db}/tx/commit', data=body,
                                          headers={'Content-Type': 'application/json', 'Authorization': auth})
-        with urllib.request.urlopen(request, timeout=30) as response:
+        with urllib.request.urlopen(request, timeout=wait_limit.request(at_least=30)) as response:
             return json.loads(response.read())
 
     def availability(name):

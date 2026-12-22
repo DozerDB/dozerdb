@@ -17,6 +17,11 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
+import { quoteCypherString } from 'services/utils'
 
 export const getClusterAddresses = 'CALL dbms.cluster.overview YIELD addresses'
 
@@ -26,6 +31,6 @@ export function listQueriesProcedure() {
 
 export function killQueriesProcedure(queryIdList: any) {
   return `CALL dbms.killQueries([${queryIdList
-    .map((q: any) => `"${q}"`)
+    .map(quoteCypherString)
     .join()}])`
 }

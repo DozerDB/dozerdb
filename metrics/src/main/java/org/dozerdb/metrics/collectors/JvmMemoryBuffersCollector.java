@@ -15,7 +15,7 @@ import java.util.List;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM memory buffers metrics (Operations Manual 2026.10, "JVM memory buffers metrics"):
+ * JVM memory buffers metrics (Operations Manual 2026.11, "JVM memory buffers metrics"):
  * {@code vm.memory.buffer.<bufferpool>.count}, {@code .used} and {@code .capacity}, the estimated number of buffers,
  * bytes used and total capacity of each {@link BufferPoolMXBean} of the JVM ({@code direct}, {@code mapped} and,
  * on JDK 21, {@code mapped_non_volatile_memory}), global. {@code <bufferpool>} is the pool's MXBean name as

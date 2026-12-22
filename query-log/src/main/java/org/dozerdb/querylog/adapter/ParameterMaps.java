@@ -34,10 +34,24 @@ final class ParameterMaps {
 
     private static final String QUOTE = "'";
     private static final String ELLIPSIS = "...";
+    private static final String PLACEHOLDER = "******";
 
     private ParameterMaps() {}
 
     static String render(MapValue parameters, int maxParameterLength) {
+        return render(parameters, maxParameterLength, false);
+    }
+
+    /**
+     * The same map with every value written as {@code '******'}, the names kept: the parameters of a statement that
+     * has no obfuscated view, whose sensitive values Neo4j has not identified. The budget cuts the placeholder as any
+     * value.
+     */
+    static String renderWithheld(MapValue parameters, int maxParameterLength) {
+        return render(parameters, maxParameterLength, true);
+    }
+
+    private static String render(MapValue parameters, int maxParameterLength, boolean withheld) {
         StringBuilder map = new StringBuilder(64).append('{');
         PrettyPrinter printer = new PrettyPrinter(QUOTE, EntityMode.REFERENCE);
         boolean[] first = {true};
@@ -47,7 +61,11 @@ final class ParameterMaps {
             }
             first[0] = false;
             map.append(key).append(": ");
-            appendValue(map, value, printer, maxParameterLength);
+            if (withheld) {
+                map.append(QUOTE).append(cut(PLACEHOLDER, maxParameterLength)).append(QUOTE);
+            } else {
+                appendValue(map, value, printer, maxParameterLength);
+            }
         });
         return map.append('}').toString();
     }

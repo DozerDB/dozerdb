@@ -54,11 +54,7 @@ const mainBaseProps = {
   useDb,
   store,
   connectionState: 2,
-  lastConnectionUpdate: 0,
-  showUdcConsentBanner: false,
-  dismissConsentBanner: noOp,
-  incrementConsentBannerShownCount: noOp,
-  openSettingsDrawer: noOp
+  lastConnectionUpdate: 0
 }
 
 describe('<Main />', () => {

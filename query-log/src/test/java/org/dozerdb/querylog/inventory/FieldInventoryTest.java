@@ -138,12 +138,12 @@ class FieldInventoryTest {
     }
 
     @Test
-    void theSettingsAreTheElevenDocumentedOnesAndTheOneDeprecatedUnsupportedRow() {
+    void theSettingsAreTheTwelveDocumentedOnesAndTheOneDeprecatedUnsupportedRow() {
         List<String> names = INVENTORY.settings().stream()
                 .map(setting -> setting.get("name").asText())
                 .toList();
         assertThat(names)
-                .hasSize(12)
+                .hasSize(13)
                 .allMatch(name -> name.startsWith("db.logs.query."))
                 .contains("db.logs.query.enabled", "db.logs.query.annotation_data_as_json_enabled");
         for (JsonNode setting : INVENTORY.settings()) {

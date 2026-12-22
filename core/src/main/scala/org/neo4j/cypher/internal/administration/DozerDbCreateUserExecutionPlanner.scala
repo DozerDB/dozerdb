@@ -53,7 +53,8 @@ case class DozerDbCreateUserExecutionPlanner(
       suspended = createUser.suspended.getOrElse(false),
       createUser.defaultDatabase,
       nativeAuth = createUser.nativeAuth,
-      externalAuths = Seq.empty
+      externalAuths = createUser.externalAuths,
+      validateAuth = DozerDbExternalAuthValidation(config)
     )(sourceExecutionPlan, executionEngine, securityAuthorizationHandler, config)
 
   }

@@ -6,7 +6,7 @@ blocks. Neo4j's documentation is mentioned by manual version and page title and 
 fails on any link to Neo4j's site in this page. -->
 
 <!-- BEGIN GENERATED: version -->
-This page tracks the Neo4j Operations Manual **2026.10** for the DozerDB **2026.10** release line: DozerDB releases built on Neo4j `2026.10.2` (`2026.10.2-<dozerdb-version>`).
+This page tracks the Neo4j Operations Manual **2026.11** for the DozerDB **2026.11** release line: DozerDB releases built on Neo4j `2026.11.0` (`2026.11.0-<dozerdb-version>`).
 <!-- END GENERATED: version -->
 
 Every setting, JSON field and plain-text segment of the query log that the Neo4j
@@ -37,11 +37,11 @@ Neo4j does not have.
 <!-- BEGIN GENERATED: tier-summary -->
 | Tier | Settings | Fields and segments | Meaning |
 | --- | --- | --- | --- |
-| Compatible | 11 | 22 | The Operations Manual's description holds on DozerDB unchanged: the same name, default, placement and value. |
-| Partial | 0 | 14 | Honoured or written with a recorded difference: a shape the manual leaves open and DozerDB defined, or a value this release line cannot supply the same way. The reason is in the Note column and the shape under [Shapes DozerDB defines](#shapes-dozerdb-defines). |
+| Compatible | 12 | 17 | The Operations Manual's description holds on DozerDB unchanged: the same name, default, placement and value. |
+| Partial | 0 | 19 | Honoured or written with a recorded difference: a shape the manual leaves open and DozerDB defined, or a value this release line cannot supply the same way. The reason is in the Note column and the shape under [Shapes DozerDB defines](#shapes-dozerdb-defines). |
 | Unsupported | 1 | 0 | Not read although DozerDB could read it, with the reason recorded. |
 | Not applicable | 0 | 0 | A value that does not exist on this release line, which DozerDB therefore never writes. |
-| **All documented** | **12** | **36** | |
+| **All documented** | **13** | **36** | |
 <!-- END GENERATED: tier-summary -->
 
 ## Settings
@@ -63,8 +63,9 @@ Neo4j does not have.
 | `db.logs.query.transaction.threshold` | `0s` | yes | Compatible | Compared with how long the transaction had been open, measured at its commit or rollback, at INFO; a rollback caused by a failure is logged whatever the threshold. Ignored at VERBOSE. |
 | `db.logs.query.parameter_logging_enabled` | `true` | yes | Compatible | false leaves the parameters out of the entry: the plain segment goes with its separator and the JSON key is absent, never an empty {}. |
 | `db.logs.query.max_parameter_length` | `2147483647` | yes | Compatible | Applied to each parameter value, as the manual says: a value longer than the maximum is cut to that many characters and ... is appended inside the value, a string keeping its closing quote, so the entry still reads as a Cypher map. |
-| `db.logs.query.obfuscate_literals` | `false` | yes | Compatible | Neo4j's own obfuscation of the query text: Community computes the obfuscated text once per compiled query and caches it with the query, so a change reaches a cached query after CALL db.clearQueryCaches(), as documented; passwords are masked at every setting, and a query that cannot be parsed has its text withheld, as the manual says. Parameter values are not obfuscated by this setting: they are written as they are, except that a password parameter is masked at every setting; to keep parameter values out of the log set `db.logs.query.parameter_logging_enabled=false`. |
-| `db.logs.query.obfuscate_errors` | `false` | yes | Compatible | The failure reason of a failed-query entry and every statusDescription of its errorInfo become Neo4j's obfuscated status description, and no stack trace follows the entry, in both layouts. |
+| `db.logs.query.obfuscate_literals` | `false` | yes | Compatible | Neo4j's own obfuscation of the query text: Community computes the obfuscated text once per compiled query and caches it with the query, so a change reaches a cached query after CALL db.clearQueryCaches(), as documented; in a statement that parses, passwords are obfuscated at every setting. Parameter values are not obfuscated by this setting: they are written as they are, except that a password parameter of a statement that parses is obfuscated at every setting; to keep parameter values out of the log set `db.logs.query.parameter_logging_enabled=false`. A statement refused in parsing or semantic analysis has no obfuscated text, and its entry is written fail-closed at every setting: the text is withheld behind a fixed marker, every parameter value is replaced by the obfuscation placeholder with its name kept, and the failure is its GQLSTATUS code and position (see the shapes DozerDB defines). |
+| `db.logs.query.obfuscate_literals_format` | `ASTERISK` | yes | Compatible | Read from Neo4j's own declaration (introduced in Neo4j 2026.11), so the name, the default and the two values are Neo4j's. ASTERISK writes each obfuscated literal as six asterisks. PARAMETER writes it as a parameter named after the literal's type and its number among that type's literals in the entry (the first string is the parameter OBFUSCATED STRING 1, quoted in backticks), so the logged text still parses; equal literals share one name, which reveals the type of each literal and which literals are equal, as the setting's description warns. The format applies to every literal the query log obfuscates: every literal under `db.logs.query.obfuscate_literals`, and a password at every setting, in a statement that parses; the text of a statement that could not be obfuscated is withheld in either format. A change at runtime applies to the next entry. |
+| `db.logs.query.obfuscate_errors` | `false` | yes | Compatible | The failure reason of a failed-query entry and every statusDescription of its errorInfo become Neo4j's obfuscated status description, and no stack trace follows the entry, in both layouts. A statement refused in parsing or semantic analysis is written fail-closed whatever this setting: its reason is the GQLSTATUS code and position, with no stack trace. |
 | `db.logs.query.plan_description_enabled` | `false` | yes | Compatible | Attaches Neo4j's own EXPLAIN rendering of the plan to the end entry: on the lines after the plain line, and as the one JSON string queryPlan. A start entry never carries a plan and a query that failed to compile has none. The placement is DozerDB's (see the shapes DozerDB defines). |
 | `db.logs.query.early_raw_logging_enabled` | `false` | yes | Compatible | Moves the start entry to the moment the query is received, before parsing and obfuscation, so a query that hangs or fails in parsing is still recorded, with its raw text and parameters (a password literal in clear, as the manual says of the setting); the end entry of the same query follows the obfuscation settings as always, and `db.logs.query.parameter_logging_enabled` and `db.logs.query.max_parameter_length` still apply. The early start entry's shape is DozerDB's (see the shapes DozerDB defines). |
 | `db.logs.query.annotation_data_format` | `JSON` | yes | Compatible | Applies to the JSON layout only, as documented: CYPHER writes the annotation data as the Cypher-map string, JSON as an object, FLAT_JSON as an object whose nested maps are folded into dotted keys; keys are sorted in every format, and the plain line is always the Cypher map. JSON is the default of this line; Neo4j 5.26 defaults to CYPHER. |
@@ -94,7 +95,7 @@ Neo4j does not have.
 | `time` / `<time>` | both | start, success, fail, commit, rollback (INFO, VERBOSE) | Compatible | Written by Neo4j's layout: the shipped pattern %d{yyyy-MM-dd HH:mm:ss.SSSZ}{GMT+0} in plain text, the timestamp resolver in JSON. |
 | `level` / `<level>` | both | start, success, fail, commit, rollback (INFO, VERBOSE) | Compatible | Written by Neo4j's layout (%-5p, so INFO is followed by two spaces) from the InternalLog method the entry is written with: INFO for start and success entries, ERROR for a failed-query entry, for a rollback caused by a failure and for a fallback entry. |
 | `type` | json | start, success, fail, commit, rollback (INFO, VERBOSE) | Compatible | The constant the message puts in the field map: query for query entries, transaction for transaction entries. |
-| `stacktrace` / `<stacktrace>` | both | fail, rollback (INFO, VERBOSE); optional | Compatible | Present when the entry carries a throwable, as the manual says: Log4j writes it on the lines after the plain line and as the JSON stacktrace field. DozerDB hands Neo4j's exception to Log4j for every failed-query entry, none under obfuscate_errors, and for every rollback Neo4j reports with a throwable. |
+| `stacktrace` / `<stacktrace>` | both | fail, rollback (INFO, VERBOSE); optional | Compatible | Present when the entry carries a throwable, as the manual says: Log4j writes it on the lines after the plain line and as the JSON stacktrace field. DozerDB hands Neo4j's exception to Log4j for every failed-query entry, none under obfuscate_errors and none for a statement refused in parsing or semantic analysis, and for every rollback Neo4j reports with a throwable. |
 
 ### Fields of a query entry
 
@@ -112,14 +113,14 @@ Neo4j does not have.
 | `pageFaults` / `<pageHits> page hits, <pageFaults> page faults` | both | start, success, fail (INFO, VERBOSE) | Compatible | Page cache faults of the query's transactions; 0 on a start entry. |
 | `source` / `<source>` | both | start, success, fail (INFO, VERBOSE) | Partial | Community's ClientConnectionInfo.asConnectionDetails(): the Bolt shape is the manual's; the HTTP shape of the transactional endpoint (server-session, scheme, client host, request path) and the embedded shape (embedded-session plus its own tab) are shown by no 4.x+ manual example. A query over the Query API, which Neo4j 2026 serves over an in-process Bolt channel, carries the Bolt shape with neo4j-query-api/v2 as the client and local channel addresses. |
 | `database` / `<database>` | both | start, success, fail (INFO, VERBOSE) | Partial | The database name after one tab, as documented; <none> for a query that was never bound to a database, which the manual documents for JSON only and DozerDB writes in the plain line too. |
-| `executingUser` / `<executingUser>` | both | start, success, fail (INFO, VERBOSE) | Compatible | The executing user, the plain line's one username ('Username of the query executioner'); empty when authentication is disabled. |
-| `authenticatedUser` | json | start, success, fail (INFO, VERBOSE); optional | Compatible | JSON only, as the manual lists it: the authenticated user beside executingUser, so impersonation is visible in JSON; the plain line shows the executing user alone and never the authenticated one. |
-| `query` / `<query>` | both | start, success, fail (INFO, VERBOSE) | Compatible | The query text verbatim, its own line breaks included, obfuscated per `db.logs.query.obfuscate_literals` with passwords always masked; withheld under obfuscate_literals for a query that cannot be parsed, as the manual says. |
-| `queryParameters` / `<queryParameters>` | both | start, success, fail (INFO, VERBOSE); optional | Partial | The parameters as Neo4j's PrettyPrinter single-line Cypher map ({} when there are none); `db.logs.query.max_parameter_length` truncates each value with ... inside the value, and parameter_logging_enabled=false drops the segment rather than writing {}. The manual shows {} only. |
+| `executingUser` / `<executingUser>` | both | start, success, fail (INFO, VERBOSE) | Partial | The executing user, the plain line's one username ('Username of the query executioner'); empty when authentication is disabled. A C1 control, a line or paragraph separator (U+2028, U+2029) or a bidirectional control in the name is written as \uXXXX, so a name from an identity provider cannot split or reorder the line; Neo4j writes the name as it is. |
+| `authenticatedUser` | json | start, success, fail (INFO, VERBOSE); optional | Partial | JSON only, as the manual lists it: the authenticated user beside executingUser, so impersonation is visible in JSON; the plain line shows the executing user alone and never the authenticated one. A C1 control, a line or paragraph separator (U+2028, U+2029) or a bidirectional control in the name is written as \uXXXX, so a name from an identity provider cannot split or reorder the line; Neo4j writes the name as it is. |
+| `query` / `<query>` | both | start, success, fail (INFO, VERBOSE) | Partial | The query text verbatim, its own line breaks included, obfuscated per `db.logs.query.obfuscate_literals` with passwords always obfuscated. The text of a statement refused in parsing or semantic analysis is withheld at every setting, as <query text withheld: the statement could not be obfuscated>, where the manual withholds it under obfuscate_literals only. |
+| `queryParameters` / `<queryParameters>` | both | start, success, fail (INFO, VERBOSE); optional | Partial | The parameters as Neo4j's PrettyPrinter single-line Cypher map ({} when there are none); `db.logs.query.max_parameter_length` truncates each value with ... inside the value, and parameter_logging_enabled=false drops the segment rather than writing {}. The manual shows {} only. Every value of a statement refused in parsing or semantic analysis is '******', its name kept. |
 | `runtime` / `runtime=<runtime>` | both | start, success, fail (INFO, VERBOSE); optional | Compatible | Community's lower-case runtime name, or null when the query never reached a runtime: on every start entry (as the manual shows) and on a query that failed before compilation. |
 | `annotationData` / `<annotationData>` | both | start, success, fail (INFO, VERBOSE) | Compatible | The transaction's metadata (tx.setMetaData) as a Cypher map with unquoted keys and single-quoted strings in the plain line regardless of `db.logs.query.annotation_data_format`, which the manual says affects JSON only; keys sorted, since the manual's examples fix no order. |
-| `failureReason` / `<failureReason>` | both | fail (INFO, VERBOSE); optional | Partial | The failed-query entry is DozerDB's shape: level ERROR, the success grammar plus ' - <failure reason>' last and the stack trace after; the manual documents no failed query line. Written whatever the threshold. The JSON field is deprecated upstream and kept beside errorInfo because parsers key on it. |
-| `errorInfo` | json | fail (INFO, VERBOSE); optional | Compatible | JSON only: the GQLSTATUS tree (GQLSTATUS, statusDescription, classification, position, nested cause) from the ErrorGqlStatusObject Neo4j reports; absent when the failure carries none. |
+| `failureReason` / `<failureReason>` | both | fail (INFO, VERBOSE); optional | Partial | The failed-query entry is DozerDB's shape: level ERROR, the success grammar plus ' - <failure reason>' last and the stack trace after (for a statement refused in parsing or semantic analysis, its GQLSTATUS code, the code's standard description and the position, with no stack trace); the manual documents no failed query line. Written whatever the threshold. The JSON field is deprecated upstream and kept beside errorInfo because parsers key on it. |
+| `errorInfo` | json | fail (INFO, VERBOSE); optional | Partial | JSON only: the GQLSTATUS tree (GQLSTATUS, statusDescription, classification, position, nested cause) from the ErrorGqlStatusObject Neo4j reports; absent when the failure carries none. For a statement refused in parsing or semantic analysis every statusDescription is the standard description of its code (condition and sub-condition, no message), so the tree of the manual's example query carries the same codes and positions without the message. |
 | `queryPlan` / `<queryPlan>` | both | success, fail (INFO, VERBOSE); optional | Partial | Only under `db.logs.query.plan_description_enabled`: the text of the ExecutionPlanDescription (Neo4j's EXPLAIN rendering: header lines, the operator table, the summary) on the lines after the entry in plain text and one string with embedded line breaks in JSON; the manual documents the field's presence and names the table, but fixes neither the placement nor the JSON type. |
 | `executionPlanCacheKeyHash` | json | start, success, fail (INFO, VERBOSE) | Compatible | JSON only: the plan cache key hash as eight upper-case hex digits, 00000000 for a start entry, as documented. |
 | `queryLang` | json | start, success, fail (INFO, VERBOSE) | Compatible | JSON only: CYPHER 5 or CYPHER 25 from the snapshot's Cypher version. |
@@ -133,8 +134,8 @@ Neo4j does not have.
 | `<openTimeMs> ms` | plain | start, commit, rollback (INFO, VERBOSE) | Partial | Plain text only, DozerDB's shape: how long the transaction had been open, measured at commit or rollback (0 at start), the figure `db.logs.query.transaction.threshold` filters on. |
 | `<source>` | plain | start, commit, rollback (INFO, VERBOSE) | Partial | Plain text only, DozerDB's shape: the transaction's connection details, as in a query entry; the manual lists no source for transaction entries. |
 | `database` / `<database>` | both | start, commit, rollback (INFO, VERBOSE) | Partial | JSON as documented; in plain text after the source's tab, DozerDB's placement. |
-| `executingUser` / `<executingUser>` | both | start, commit, rollback (INFO, VERBOSE) | Partial | JSON as documented; in plain text after the database, DozerDB's placement. |
-| `authenticatedUser` | json | start, commit, rollback (INFO, VERBOSE) | Compatible | JSON only, as the manual lists it: the authenticated user of the transaction beside executingUser; the plain line shows the executing user alone. |
+| `executingUser` / `<executingUser>` | both | start, commit, rollback (INFO, VERBOSE) | Partial | JSON as documented; in plain text after the database, DozerDB's placement. A C1 control, a line or paragraph separator (U+2028, U+2029) or a bidirectional control in the name is written as \uXXXX, so a name from an identity provider cannot split or reorder the line; Neo4j writes the name as it is. |
+| `authenticatedUser` | json | start, commit, rollback (INFO, VERBOSE) | Partial | JSON only, as the manual lists it: the authenticated user of the transaction beside executingUser; the plain line shows the executing user alone. A C1 control, a line or paragraph separator (U+2028, U+2029) or a bidirectional control in the name is written as \uXXXX, so a name from an identity provider cannot split or reorder the line; Neo4j writes the name as it is. |
 | `<annotationData>` | plain | start, commit, rollback (INFO, VERBOSE) | Partial | Plain text only, DozerDB's shape: the transaction's metadata as a sorted-key Cypher map; the manual lists no annotation data for transaction entries. |
 | `failureReason` / `<failureReason>` | both | rollback (INFO, VERBOSE); optional | Partial | DozerDB's shape in both layouts: a rollback with a throwable is written whatever the threshold, at ERROR as a failed-query entry is, because Neo4j's structured log carries a throwable at that level only; the plain line appends ' - <reason>' with the stack trace after, and the JSON entry carries the reason under failureReason, the key a failed-query entry uses, beside the layout's stacktrace. The manual lists no reason key for a transaction entry. |
 <!-- END GENERATED: fields-matrix -->
@@ -186,16 +187,16 @@ The manual documents no plain-text line for a failed query. DozerDB writes the e
 
 Rows: `level`, `failureReason`, `stacktrace`.
 
-DozerDB's failed-query entry: level ERROR, the success grammar plus ' - <failure reason>' last, the throwable's stack trace on the lines after (`ERROR` at `VERBOSE`, the stack trace on the lines after):
+DozerDB's failed-query entry for a statement that parses and fails while running: level ERROR, the success grammar plus ' - <failure reason>' last, the throwable's stack trace on the lines after (`ERROR` at `VERBOSE`, the stack trace on the lines after):
 
 ```text
-id:7 - transaction id:12 - 3 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - MATCH (n) RETURN m - {} - runtime=null - {} - Variable `m` not defined
+id:7 - transaction id:12 - 3 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - UNWIND [0] AS zero RETURN 1 / zero - {} - runtime=slotted - {} - / by zero
 ```
 
 DozerDB's failed-query entry at INFO: a failure is written at the INFO detail level whatever the threshold, without the id: prefix (`ERROR` at `INFO`, the stack trace on the lines after):
 
 ```text
-transaction id:12 - 1 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - MATCH (n) RETURN m - {} - runtime=null - {} - Variable `m` not defined
+transaction id:12 - 1 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - UNWIND [0] AS zero RETURN 1 / zero - {} - runtime=slotted - {} - / by zero
 ```
 
 ### Failed-query entry under `db.logs.query.obfuscate_errors`
@@ -207,7 +208,19 @@ Rows: `failureReason`, `db.logs.query.obfuscate_errors`.
 DozerDB's failed-query entry under db.logs.query.obfuscate_errors=true: the obfuscated status description replaces the failure reason, and no throwable follows the line, so there is no stack trace (`ERROR` at `VERBOSE`):
 
 ```text
-id:10 - transaction id:12 - 3 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - MATCH (n) RETURN m - {} - runtime=null - {} - error: syntax error or access rule violation - invalid syntax
+id:10 - transaction id:12 - 3 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - neo4j - UNWIND [0] AS zero RETURN 1 / zero - {} - runtime=slotted - {} - error: data exception - division by zero
+```
+
+### Entry of a statement that could not be obfuscated
+
+A statement that Neo4j refuses in parsing or semantic analysis has no obfuscated text: Neo4j has not yet found which of its parts are passwords or other secrets, and its error message quotes the statement. DozerDB writes its failed-query entry fail-closed, whatever the query log settings: the text is `<query text withheld: the statement could not be obfuscated>`, every parameter value is `'******'` with its name kept, the failure reason is the GQLSTATUS code, the standard description of that code and the position, and no stack trace follows. In JSON every `statusDescription` of `errorInfo` is the standard description of its code, and the codes, classifications and positions are Neo4j's. The client still receives Neo4j's full error. The manual withholds the text of a query that cannot be parsed under `db.logs.query.obfuscate_literals` only. The early start entry of `db.logs.query.early_raw_logging_enabled` is written before parsing and still carries the raw text, as that setting is documented to do. The line below is a mistyped `ALTER USER ... SET PASSWORD $pw` sent to the `system` database.
+
+Rows: `query`, `queryParameters`, `failureReason`, `errorInfo`, `stacktrace`.
+
+DozerDB's fail-closed entry: a mistyped ALTER USER bob SET PASSWORD $pw CHANGE NOT REQUIRD sent to the system database (`ERROR` at `VERBOSE`):
+
+```text
+id:11 - transaction id:-1 - 2 ms: (planning: 2, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	<none> - neo4j - <query text withheld: the statement could not be obfuscated> - {pw: '******'} - runtime=null - {} - 42001: error: syntax error or access rule violation - invalid syntax (line 1, column 44, offset 43)
 ```
 
 ### A query never bound to a database
@@ -216,20 +229,20 @@ A query that failed before it was routed to a database (a parse error, for insta
 
 Rows: `database`.
 
-DozerDB's shape for a query never bound to a database: <none> as the database of a query that failed before it was routed, transaction id:-1 before binding, runtime=null (`ERROR` at `VERBOSE`, the stack trace on the lines after):
+DozerDB's shape for a query never bound to a database: <none> as the database of a query that failed before it was routed, transaction id:-1 before binding, runtime=null; RETURN 1 ( is refused in parsing, so its entry is written fail-closed (`ERROR` at `VERBOSE`):
 
 ```text
-id:9 - transaction id:-1 - 2 ms: (planning: 2, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	<none> - neo4j - RETURN 1 ( - {} - runtime=null - {} - Invalid input '(': expected an expression
+id:9 - transaction id:-1 - 2 ms: (planning: 2, waiting: 0) - 0 B - 0 page hits, 0 page faults - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	<none> - neo4j - <query text withheld: the statement could not be obfuscated> - {} - runtime=null - {} - 42001: error: syntax error or access rule violation - invalid syntax (line 1, column 10, offset 9)
 ```
 
 ### Error without a GQL status on Neo4j 5.26
 
-On Neo4j 5.26 some errors have no GQL status of their own: "variable not defined" is raised by the router before the query reaches a database. DozerDB writes what Neo4j 5.26 reports, so the failed-query entry's `errorInfo` carries the default `50N42` with no `position` and no `cause`, and its `database` is `<none>`, where the manual's example for the same query shows `42N62` with a position. An error that has a GQL status (an unaliased `WITH` item, for instance) carries its tree with the position at every level, as on the calendar line. The line below is the JSON entry Neo4j 5.26 gives for `MATCH (n) RETURN m`, its stack trace shortened here to the first line.
+On Neo4j 5.26 some errors have no GQL status of their own: "variable not defined" is raised by the router before the query reaches a database, and so is a syntax error. DozerDB writes what Neo4j 5.26 reports, so the failed-query entry's `errorInfo` carries the default `50N42` with no `position` and no `cause`, and its `database` is `<none>`, where the manual's example for the same query shows `42N62` with a position. Such a statement is refused before it has an obfuscated text, so its entry is written fail-closed ([Entry of a statement that could not be obfuscated](#entry-of-a-statement-that-could-not-be-obfuscated)): the text withheld, the reason the code and its standard description, with no position and no stack trace. An error that has a GQL status (an unaliased `WITH` item, for instance) carries its tree and position at every level, as on the calendar line. The line below is the JSON entry DozerDB writes on Neo4j 5.26 for `MATCH (n) RETURN m`.
 
 Rows: `errorInfo`.
 
 ```text
-{"time":"2026-11-06 18:02:12.138+0000","level":"ERROR","allocatedBytes":0,"annotationData":"{}","authenticatedUser":"neo4j","database":"<none>","elapsedTimeMs":6,"errorInfo":{"GQLSTATUS":"50N42","statusDescription":"error: general processing exception - unexpected error. Unexpected error has occurred. See debug log for details."},"event":"fail","executingUser":"neo4j","executionPlanCacheKeyHash":"00000000","failureReason":"Variable `m` not defined (line 1, column 18 (offset: 17))\n\"MATCH (n) RETURN m\"\n                  ^","id":"5","pageFaults":0,"pageHits":0,"planning":6,"query":"MATCH (n) RETURN m","queryParameters":"{}","source":"bolt-session\tbolt\tneo4j-javascript/6.0.1\t\tclient/127.0.0.1:53864\tserver/127.0.0.1:7687>","transactionId":-1,"type":"query","waiting":0,"stacktrace":"org.neo4j.exceptions.SyntaxException: Variable `m` not defined (line 1, column 18 (offset: 17))\n…"}
+{"time":"2026-11-06 18:02:12.138+0000","level":"ERROR","allocatedBytes":0,"annotationData":"{}","authenticatedUser":"neo4j","database":"<none>","elapsedTimeMs":6,"errorInfo":{"GQLSTATUS":"50N42","statusDescription":"error: general processing exception - unexpected error"},"event":"fail","executingUser":"neo4j","executionPlanCacheKeyHash":"00000000","failureReason":"50N42: error: general processing exception - unexpected error","id":"5","pageFaults":0,"pageHits":0,"planning":6,"query":"<query text withheld: the statement could not be obfuscated>","queryParameters":"{}","source":"bolt-session\tbolt\tneo4j-javascript/6.0.1\t\tclient/127.0.0.1:53864\tserver/127.0.0.1:7687>","transactionId":-1,"type":"query","waiting":0}
 ```
 
 ### Source segment of HTTP and embedded queries
@@ -258,7 +271,7 @@ id:3 - transaction id:9 - 2 ms: (planning: 1, waiting: 0) - 136 B - 3 page hits,
 
 ### Parameters: the cut value and the dropped segment
 
-The manual's examples show `{}` only. DozerDB writes the parameters as Neo4j's single-line Cypher map (`{name: 'Alexander', n: 42}`, strings in single quotes, `{}` when there are none). `db.logs.query.max_parameter_length` cuts each value to that many characters and appends `...` inside the value, a string keeping its closing quote, so the entry still reads as a map (the first line, at a maximum of 10). `db.logs.query.parameter_logging_enabled=false` drops the segment and its ` - ` separator rather than writing `{}`, and the JSON key `queryParameters` is absent (the second line). A parameter value is never obfuscated by `db.logs.query.obfuscate_literals`, except that a password parameter is `'******'` at every setting.
+The manual's examples show `{}` only. DozerDB writes the parameters as Neo4j's single-line Cypher map (`{name: 'Alexander', n: 42}`, strings in single quotes, `{}` when there are none). `db.logs.query.max_parameter_length` cuts each value to that many characters and appends `...` inside the value, a string keeping its closing quote, so the entry still reads as a map (the first line, at a maximum of 10). `db.logs.query.parameter_logging_enabled=false` drops the segment and its ` - ` separator rather than writing `{}`, and the JSON key `queryParameters` is absent (the second line). A parameter value is never obfuscated by `db.logs.query.obfuscate_literals`, except that a password parameter of a statement that parses is `'******'` at every setting, and every value of a statement that could not be obfuscated is `'******'`, its name kept ([Entry of a statement that could not be obfuscated](#entry-of-a-statement-that-could-not-be-obfuscated)).
 
 Rows: `queryParameters`.
 
@@ -363,5 +376,15 @@ Query log entry could not be written: id:34 - java.lang.IllegalStateException: r
 
 ```text
 Query log entry could not be written: transaction id:12 - java.lang.IllegalStateException: renderer broke
+```
+
+### User names
+
+A user name is written as it is, except for the characters that change how a line reads: a C1 control or DEL (U+007F to U+009F), the line or paragraph separator (U+2028, U+2029) and the bidirectional controls (U+061C, U+200E, U+200F, U+202A to U+202E, U+2066 to U+2069). Each is written as a backslash, `u` and its four hexadecimal digits, in plain text and in JSON, so that a name an identity provider supplied cannot split a line or change the order in which a terminal displays it; Neo4j writes the name unchanged. Native user names cannot hold these characters. The line shows a user whose name ends in a right-to-left mark.
+
+Rows: `executingUser`, `authenticatedUser`, `transaction.executingUser`, `transaction.authenticatedUser`.
+
+```text
+Transaction committed: transaction id:12 - 41 ms - bolt-session	bolt	neo4j-javascript/6.0.1		client/127.0.0.1:53864	server/127.0.0.1:7687>	neo4j - oidc-corp:amira\u200f - {}
 ```
 <!-- END GENERATED: shapes -->

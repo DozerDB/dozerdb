@@ -14,7 +14,7 @@ import java.lang.management.OperatingSystemMXBean;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * CPU usage metrics (Operations Manual 2026.10, "CPU usage metrics"): {@code vm.cpu_load.system}, the recent CPU
+ * CPU usage metrics (Operations Manual 2026.11, "CPU usage metrics"): {@code vm.cpu_load.system}, the recent CPU
  * usage of the whole operating system, and {@code vm.cpu_load.process}, that of this JVM, both doubles in
  * {@code [0.0, 1.0]}, global. They are the {@link com.sun.management.OperatingSystemMXBean} loads of the platform
  * operating system bean, reported as the JDK reports them: the manual warns the metric "may be unavailable"

@@ -17,7 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import { authLog, handleRefreshingToken } from 'neo4j-client-sso'
+import { authLog } from 'neo4j-client-sso'
 import Rx from 'rxjs/Rx'
 
 import bolt from 'services/bolt/bolt'
@@ -27,6 +27,16 @@ import {
   isBoltConnectionErrorCode
 } from 'services/bolt/boltConnectionErrors'
 import { NATIVE, NO_AUTH, SSO } from 'services/bolt/boltHelpers'
+import {
+  clearSsoSession,
+  hasSsoSession,
+  refreshSsoSession,
+  sameBoltServer,
+  sameCredentialServer,
+  SsoSessionEnded,
+  ssoSessionGeneration
+} from 'shared/services/sso/ssoSession'
+import { belongsTo, withOwnProviders } from 'shared/services/sso/providerOrigin'
 import { GlobalState } from 'shared/globalState'
 import { APP_START, USER_CLEAR, inDesktop } from 'shared/modules/app/appDuck'
 import { executeSystemCommand } from 'shared/modules/commands/commandsDuck'
@@ -68,6 +78,7 @@ export const SWITCH_CONNECTION_FAILED = `connections/SWITCH_CONNECTION_FAILED`
 export const INITIAL_SWITCH_CONNECTION_FAILED = `connections/INITIAL_SWITCH_CONNECTION_FAILED`
 export const VERIFY_CREDENTIALS = `connections/VERIFY_CREDENTIALS`
 export const USE_DB = `connections/USE_DB`
+export const CONNECTED_BY_USER = `connections/CONNECTED_BY_USER`
 
 export const DISCONNECTED_STATE = 0
 export const CONNECTED_STATE = 1
@@ -106,7 +117,19 @@ export type Connection = {
   restApi?: string
   SSOError?: string
   SSOProviders?: SSOProvider[]
+  // The Bolt server whose own discovery listed SSOProviders (see providerOrigin).
+  SSOProvidersFor?: string
   attemptSSOLogin?: boolean
+  // The host came from a link (dbms, connectURL or discoveryURL) and the user has not connected to it yet:
+  // until then local storage keeps the connection remembered before the link, unchanged, or none.
+  linkHost?: { remembered: Connection | null }
+}
+
+/** The connection local storage remembers: the one before a pending link's server, or the connection itself. */
+export function rememberedConnection(
+  connection: Connection
+): Connection | null {
+  return connection.linkHost ? connection.linkHost.remembered : connection
 }
 
 export const initialState: ConnectionReduxState = {
@@ -193,12 +216,16 @@ export function getConnectionData(
 
   if (data.username && data.password) {
     return data
-  } else if (memoryUsername && memoryPassword) {
-    // No retain state
-    return { ...data, username: memoryUsername, password: memoryPassword }
+  }
+  const memory = memoryCredentialsFor(data.host)
+  if (memory?.username && memory.password) {
+    return { ...data, username: memory.username, password: memory.password }
   }
 
-  return { ...data, username: data.username ? data.username : memoryUsername }
+  return {
+    ...data,
+    username: data.username || memory?.username || ''
+  }
 }
 
 const removeConnectionHelper = (
@@ -215,6 +242,28 @@ const removeConnectionHelper = (
   }
 }
 
+/**
+ * A remembered password belongs to the server (host, port and encryption) and the user it was entered for. An
+ * update that names another server or user without bringing its own password therefore leaves no password, and
+ * a username is not carried to another server: Browser never sends a stored credential anywhere else on its own.
+ */
+function keepCredentialsBound(
+  current: Connection | undefined,
+  update: Partial<Connection>,
+  merged: Connection
+): Connection {
+  if (!current || update.password) return merged
+  const otherServer =
+    merged.host !== current.host &&
+    !sameCredentialServer(current.host, merged.host)
+  if (!otherServer && merged.username === current.username) return merged
+  return {
+    ...merged,
+    password: '',
+    username: otherServer && !update.username ? '' : merged.username
+  }
+}
+
 const mergeConnectionHelper = (
   state: ConnectionReduxState,
   connection: Connection
@@ -226,11 +275,14 @@ const mergeConnectionHelper = (
   return {
     ...state,
     connectionsById: {
-      [onlyValidConnId]: {
-        ...currentConnection,
-        ...connection,
-        id: onlyValidConnId
-      }
+      [onlyValidConnId]: withOwnProviders(
+        keepCredentialsBound(currentConnection, connection, {
+          ...currentConnection,
+          ...connection,
+          id: onlyValidConnId
+        }),
+        currentConnection
+      )
     },
     allConnectionIds: [onlyValidConnId]
   }
@@ -264,9 +316,52 @@ const updateAuthEnabledHelper = (
   }
 }
 
-// Local vars
-let memoryUsername = ''
-let memoryPassword = ''
+// The user connected on the form: the server they connected to is the one local storage remembers.
+function confirmUserConnection(
+  state: ConnectionReduxState,
+  connection: Connection
+): ConnectionReduxState {
+  const merged = mergeConnectionHelper(state, connection)
+  // No longer a pending link: the connection itself is the remembered one.
+  const confirmed = { ...merged.connectionsById[onlyValidConnId] }
+  delete confirmed.linkHost
+  return {
+    ...merged,
+    connectionsById: { [onlyValidConnId]: confirmed }
+  }
+}
+
+// An explicit disconnect forgets the password, including one kept for the server remembered before a link.
+function forgetPasswords(state: ConnectionReduxState): ConnectionReduxState {
+  const connection = state.connectionsById[onlyValidConnId]
+  const remembered = connection?.linkHost?.remembered
+  if (!remembered) return state
+  return {
+    ...state,
+    connectionsById: {
+      [onlyValidConnId]: {
+        ...connection,
+        linkHost: { remembered: { ...remembered, password: '' } }
+      }
+    }
+  }
+}
+
+// Local var: credentials kept in memory only (retention off), with the server they were entered for
+let memoryCredentials: {
+  host: string | null
+  username: string
+  password: string
+} | null = null
+
+// Credentials kept in memory only belong to the server they were entered for.
+function memoryCredentialsFor(host: string | null) {
+  return memoryCredentials &&
+    (memoryCredentials.host === host ||
+      sameCredentialServer(memoryCredentials.host, host))
+    ? memoryCredentials
+    : null
+}
 
 // Reducer
 export default function (state = initialState, action: any) {
@@ -275,6 +370,12 @@ export default function (state = initialState, action: any) {
       return {
         ...initialState,
         ...state,
+        // Restored from local storage: a provider list is kept only for the server it was accepted for.
+        connectionsById: Object.fromEntries(
+          Object.entries(state.connectionsById ?? {}).map(
+            ([id, connection]) => [id, withOwnProviders(connection)]
+          )
+        ),
         useDb: initialState.useDb,
         connectionState: DISCONNECTED_STATE
       }
@@ -298,6 +399,10 @@ export default function (state = initialState, action: any) {
       return removeConnectionHelper(state)
     case MERGE:
       return mergeConnectionHelper(state, action.connection)
+    case CONNECTED_BY_USER:
+      return confirmUserConnection(state, action.connection)
+    case DISCONNECT:
+      return forgetPasswords(state)
     case UPDATE_CONNECTION_STATE:
       return {
         ...state,
@@ -341,6 +446,12 @@ export const updateConnection = (connection: any) => {
     connection
   }
 }
+
+/** The user connected on the connect form with these details: they become the remembered connection. */
+export const connectedByUser = (connection: Partial<Connection>) => ({
+  type: CONNECTED_BY_USER,
+  connection
+})
 
 export const disconnectAction = (id: string = discovery.CONNECTION_ID) => {
   return {
@@ -391,8 +502,7 @@ export const useDbEpic = (action$: any, store: any) =>
 export const connectEpic = (action$: any, store: any) =>
   action$.ofType(CONNECT).mergeMap(async (action: any) => {
     if (!action.$$responseChannel) return Rx.Observable.of(null)
-    memoryUsername = ''
-    memoryPassword = ''
+    memoryCredentials = null
     bolt.closeConnection()
     await new Promise<void>(resolve => setTimeout(() => resolve(), 2000))
     return bolt
@@ -465,10 +575,13 @@ export type DiscoverableData = {
   host?: string
   encrypted?: string
   hasForceUrl?: boolean
+  hasDiscoveryUrl?: boolean
   SSOError?: string
   attemptSSOLogin?: boolean
   SSOProviders?: SSOProvider[]
+  SSOProvidersFor?: string
   neo4jVersion?: string
+  authenticationMethod?: AuthenticationMethod
 }
 export type SSOProvider = {
   id: string
@@ -476,12 +589,17 @@ export type SSOProvider = {
   auth_flow: string
   params: {
     client_id: string
-    redirect_uri: string
+    redirect_uri?: string
     response_type: string
     scope: string
   }
-  auth_endpoint: string
-  well_known_discovery_uri: string
+  auth_endpoint?: string
+  token_endpoint?: string
+  well_known_discovery_uri?: string
+  issuer?: string
+  auth_params?: Record<string, string>
+  token_params?: Record<string, string>
+  config?: Record<string, string>
   visible: boolean
 }
 
@@ -491,13 +609,26 @@ export type DiscoverDataAction = {
 }
 
 function shouldTryAutoconnecting(conn: Connection | null): boolean {
+  // A single sign-on connection has no password: its credential is the in-memory session.
   return Boolean(
     conn &&
       conn.authenticationMethod !== NO_AUTH &&
       conn.host &&
       conn.username &&
-      conn.password
+      (conn.authenticationMethod === SSO ? hasSsoSession() : conn.password)
   )
+}
+
+// Whether discovery's single sign-on providers (and its error text) are for the saved connection's server: a list
+// only when it was accepted for that server (providerOrigin), an empty list (Neo4j's reset) when discovery names
+// that server or none.
+function discoveryListsProvidersFor(
+  saved: Connection | null,
+  discovered: DiscoverableData | undefined
+): boolean {
+  if (!saved?.host) return true
+  if (discovered?.SSOProviders?.length) return belongsTo(saved.host, discovered)
+  return !discovered?.host || sameBoltServer(discovered.host, saved.host)
 }
 
 export const startupConnectEpic = (action$: any, store: any) => {
@@ -510,16 +641,24 @@ export const startupConnectEpic = (action$: any, store: any) => {
         store.getState(),
         discovery.CONNECTION_ID
       )
-      // always update SSO state providers
-      store.dispatch(
-        discovery.updateDiscoveryConnection({
-          SSOProviders: discovered?.SSOProviders || [],
-          SSOError: discovered?.SSOError
-        })
-      )
+      // Update the single sign-on providers, but only with those the saved connection's own server lists: a
+      // link's discovery URL can name another server, whose providers must never be offered for this one.
+      if (discoveryListsProvidersFor(savedConnection, discovered)) {
+        store.dispatch(
+          discovery.updateDiscoveryConnection({
+            SSOProviders: discovered?.SSOProviders || [],
+            SSOProvidersFor: discovered?.SSOProvidersFor,
+            SSOError: discovered?.SSOError
+          })
+        )
+      }
 
       if (
-        !(discovered && discovered.hasForceUrl) && // If we have force url, don't try old connection data
+        // With a force url or a fresh single sign-on, don't try old connection data
+        !(
+          discovered &&
+          (discovered.hasForceUrl || discovered.attemptSSOLogin)
+        ) &&
         shouldTryAutoconnecting(savedConnection)
       ) {
         try {
@@ -538,7 +677,18 @@ export const startupConnectEpic = (action$: any, store: any) => {
 
       // merge with discovery data if we have any and try again
       if (discovered) {
-        store.dispatch(discovery.updateDiscoveryConnection(discovered))
+        // A server named by a link is not remembered in local storage until the user connects to it.
+        const linkMarker =
+          discovered.hasForceUrl || discovered.hasDiscoveryUrl
+            ? {
+                linkHost: savedConnection?.linkHost ?? {
+                  remembered: savedConnection
+                }
+              }
+            : {}
+        store.dispatch(
+          discovery.updateDiscoveryConnection({ ...discovered, ...linkMarker })
+        )
         authLog(
           `discovered these SSO providers: ${JSON.stringify(
             discovered.SSOProviders
@@ -574,6 +724,7 @@ export const startupConnectEpic = (action$: any, store: any) => {
               })
               .catch(() => {
                 if (discovered.attemptSSOLogin) {
+                  clearSsoSession()
                   authLog(
                     'SSO Connection to Neo4j failed, although the client side SSO flow succeeded. Server side logs (security.log or debug.log) may contain more information.'
                   )
@@ -605,9 +756,10 @@ export const startupConnectEpic = (action$: any, store: any) => {
           password: '',
           SSOError: discovered?.SSOError,
           authenticationMethod:
-            (currentConn?.SSOProviders?.length ?? 0) > 1
+            discovered?.authenticationMethod ??
+            ((currentConn?.SSOProviders?.length ?? 0) > 1
               ? SSO
-              : currentConn?.authenticationMethod
+              : currentConn?.authenticationMethod)
         })
       )
       return Promise.resolve({ type: STARTUP_CONNECTION_FAILED })
@@ -652,16 +804,22 @@ export const detectActiveConnectionChangeEpic = (action$: any) => {
   })
 }
 export const disconnectEpic = (action$: any, store: any) => {
-  return action$
-    .ofType(DISCONNECT)
-    .merge(action$.ofType(USER_CLEAR))
-    .do(() => bolt.closeConnection())
-    .do(() => store.dispatch(resetUseDb()))
-    .do((action: any) => {
-      memoryPassword = ''
-      store.dispatch(updateConnection({ id: action.id, password: '' }))
-    })
-    .map(() => setActiveConnection(null))
+  return (
+    action$
+      .ofType(DISCONNECT)
+      .merge(action$.ofType(USER_CLEAR))
+      // A disconnect ends the single sign-on session too, whoever asked for it: its tokens and any renewal in
+      // flight. It does not sign the user out at the identity provider.
+      .do(() => clearSsoSession())
+      .do(() => bolt.closeConnection())
+      .do(() => store.dispatch(resetUseDb()))
+      .do((action: any) => {
+        if (memoryCredentials)
+          memoryCredentials = { ...memoryCredentials, password: '' }
+        store.dispatch(updateConnection({ id: action.id, password: '' }))
+      })
+      .map(() => setActiveConnection(null))
+  )
 }
 export const silentDisconnectEpic = (action$: any, store: any) => {
   return action$
@@ -677,51 +835,78 @@ export const disconnectSuccessEpic = (action$: any, store: any) => {
     .mapTo(executeSystemCommand(':server connect'))
 }
 
+/** Lost-connection reports within this time of one that started a recovery start no further one. */
+export const LOST_CONNECTION_THROTTLE_MS = 5000
+
+/** What the connect form says when a single sign-on session could not be kept, so that the user signs in again. */
+export const SSO_SESSION_ENDED_TEXT =
+  'Your single sign-on session ended: its access token expired and could not be renewed, or the database refused the renewed one. Sign in again.'
+
 export const connectionLostEpic = (action$: any, store: any) =>
   action$
     .ofType(LOST_CONNECTION)
     // Only retry outside desktop and if we're supposed to be connected
     .filter(() => !inDesktop(store.getState()) && isConnected(store.getState()))
-    .throttleTime(5000)
+    .throttleTime(LOST_CONNECTION_THROTTLE_MS)
     .do(() => store.dispatch(updateConnectionState(PENDING_STATE)))
     .mergeMap((action: any) => {
       authLog('Detected loss of connectitivity, attempting to recover')
+      // The recovery belongs to the connection and the sign-in it started for. A disconnect, another connect or
+      // another sign-in in the meantime ends it: it then neither reconnects nor closes what the user has now.
+      let sso = ssoSessionGeneration()
+      let epoch = bolt.connectionEpoch()
+      const current = () =>
+        epoch === bolt.connectionEpoch() && sso === ssoSessionGeneration()
+      const ABANDONED = 'connections/RECOVERY_ABANDONED'
+      const SSO_ENDED = 'connections/SSO_SESSION_ENDED'
+      // At most one renewal per recovery: a renewed token that is expired or refused again ends the session
+      // rather than renewing again, and an authorization denial never gets here.
+      let renewed = false
+      const renew = async (): Promise<boolean> => {
+        if (renewed || !hasSsoSession()) return false
+        renewed = true
+        try {
+          const credentials = await refreshSsoSession()
+          if (!current()) return false
+          store.dispatch(discovery.updateDiscoveryConnection(credentials))
+          authLog('Successfully refreshed token, attempting to reconnect')
+          return true
+        } catch (e) {
+          authLog(`Failed to refresh token: ${e}`)
+          // Invariant (pinned in pkceFlow.test.ts, "every failed renewal ends its own session"): every failure of
+          // refreshSsoSession other than SsoSessionEnded has cleared the session it renewed, and SsoSessionEnded
+          // means another sign-in or a disconnect overtook it. Only the first ended this recovery's own session,
+          // so only then does the recovery adopt the new generation, and only while no other session exists:
+          // a failure that left a newer sign-in in place must abandon the recovery, never end that sign-in.
+          if (
+            !(e instanceof SsoSessionEnded) &&
+            !hasSsoSession() &&
+            epoch === bolt.connectionEpoch()
+          )
+            sso = ssoSessionGeneration()
+          return false
+        }
+      }
       return (
         Rx.Observable.of(1)
           .mergeMap(() => {
             return new Promise(async (resolve, reject) => {
-              let connection: Connection | null = null
-              if (action.error.code === TokenExpiredDriverError) {
+              if (!current()) return resolve({ type: ABANDONED })
+              const authFailure = (code: string) =>
+                code === TokenExpiredDriverError ||
+                code === UnauthorizedDriverError
+              const isSso =
+                getActiveConnectionData(store.getState())
+                  ?.authenticationMethod === SSO
+              if (action.error.code === TokenExpiredDriverError && !renewed) {
                 authLog(
                   'Detected access token expiry, starting refresh attempt'
                 )
-                const SSOProviders = getActiveConnectionData(
-                  store.getState()
-                )?.SSOProviders
-                if (SSOProviders) {
-                  try {
-                    const credentials =
-                      await handleRefreshingToken(SSOProviders)
-                    store.dispatch(
-                      discovery.updateDiscoveryConnection(credentials)
-                    )
-                    connection = getActiveConnectionData(store.getState())
-                    authLog(
-                      'Successfully refreshed token, attempting to reconnect'
-                    )
-                  } catch (e) {
-                    authLog(`Failed to refresh token: ${e}`)
-                    authLog(
-                      'This could be due to the refresh token not being available, which happens if Neo4j Browser accessed via stored credentials rather than redoing the SSO flow. ' +
-                        'If you have a short lived access token, it may be beneficial to set `browser.retain_connection_credentials=false` in neo4j.conf to make sure the refresh token is always available.'
-                    )
-                    // if refreshing the token failed, don't retry
-                    return resolve({ type: UnauthorizedDriverError })
-                  }
-                }
-              } else {
-                connection = getActiveConnectionData(store.getState())
+                if (isSso && !(await renew()))
+                  return resolve({ type: current() ? SSO_ENDED : ABANDONED })
               }
+              const connection = getActiveConnectionData(store.getState())
+              if (!current()) return resolve({ type: ABANDONED })
               if (!connection) return reject('No connection object found')
 
               bolt
@@ -736,11 +921,15 @@ export const connectionLostEpic = (action$: any, store: any) =>
                       5000
                     )
                 )
-                .then(() => {
+                .then(probe => {
+                  probe?.close?.()
+                  if (!current()) return resolve({ type: ABANDONED })
                   bolt.closeConnection()
+                  // This recovery's own close: the reconnect below belongs to it.
+                  epoch = bolt.connectionEpoch()
                   bolt
                     .openConnection(
-                      connection!,
+                      connection,
                       {
                         connectionTimeout: getConnectionTimeout(
                           store.getState()
@@ -749,65 +938,42 @@ export const connectionLostEpic = (action$: any, store: any) =>
                       onLostConnection(store.dispatch)
                     )
                     .then(() => {
+                      if (!current()) return resolve({ type: ABANDONED })
                       authLog('Connection recovered successfully.')
                       store.dispatch(updateConnectionState(CONNECTED_STATE))
                       resolve({ type: 'Success' })
                     })
                     .catch(() => reject(new Error('Error on connect')))
                 })
-                .catch(e => {
-                  // Don't retry if auth failed
-                  if (e.code === UnauthorizedDriverError) {
-                    // except in rare cases where the auth token has expired
-                    // but we didn't catch the auth token expired exception.
-                    // if we signed in with SSO, try to refresh the token here as well
-                    if (connection?.attemptSSOLogin) {
-                      authLog(
-                        'Client was unauthorized, could be due to access token expiry, starting refresh attempt'
-                      )
-                      const SSOProviders = getActiveConnectionData(
-                        store.getState()
-                      )?.SSOProviders
-                      if (SSOProviders) {
-                        handleRefreshingToken(SSOProviders)
-                          .then(credentials => {
-                            store.dispatch(
-                              discovery.updateDiscoveryConnection(credentials)
-                            )
-                            connection = getActiveConnectionData(
-                              store.getState()
-                            )
-                            authLog(
-                              'Successfully refreshed token, attempting to reconnect'
-                            )
-                            return reject(new Error('Try again with new token'))
-                          })
-                          .catch(e => {
-                            // sso-lib throws errors with simple strings
-                            authLog(
-                              'Token refresh attempt failed: ' + String(e)
-                            )
-                            // if refreshing the token failed, don't retry connectivity recover
-                            return resolve({ type: UnauthorizedDriverError })
-                          })
-                      }
-                    } else {
-                      authLog(
-                        'Client was unauthorized, stopping reconnection attempts'
-                      )
-                      resolve({ type: e.code })
-                    }
-                  } else {
-                    setTimeout(
-                      () => reject(new Error('Couldnt reconnect.')),
-                      5000
+                .catch(async e => {
+                  if (!current()) return resolve({ type: ABANDONED })
+                  if (authFailure(e?.code) && isSso) {
+                    // An access token that expired without the error saying so, or a renewed one the database
+                    // refuses: renew once, then give up.
+                    authLog(
+                      'Client was unauthorized, could be due to access token expiry, starting refresh attempt'
                     )
+                    if (await renew())
+                      return reject(new Error('Try again with new token'))
+                    return resolve({ type: current() ? SSO_ENDED : ABANDONED })
                   }
+                  if (e?.code === UnauthorizedDriverError) {
+                    // Don't retry if auth failed
+                    authLog(
+                      'Client was unauthorized, stopping reconnection attempts'
+                    )
+                    return resolve({ type: e.code })
+                  }
+                  setTimeout(
+                    () => reject(new Error('Couldnt reconnect.')),
+                    5000
+                  )
                 })
             })
           })
           .retry(10)
-          .catch(() => {
+          .catch((): Rx.Observable<{ type: string } | null> => {
+            if (!current()) return Rx.Observable.of({ type: ABANDONED })
             bolt.closeConnection()
             store.dispatch(setActiveConnection(null))
             authLog('Failed to recover connectivity.')
@@ -816,8 +982,22 @@ export const connectionLostEpic = (action$: any, store: any) =>
           // It can be resolved for a number of reasons:
           // 1. Connection successful
           // 2. Auth failure
+          // 3. The single sign-on session could not be kept
+          // 4. Abandoned: the user disconnected, connected or signed in again meanwhile
           .do((res: any) => {
-            if (!res || res.type === 'Success') {
+            if (!res || res.type === 'Success' || res.type === ABANDONED) {
+              return
+            }
+            if (res.type === SSO_ENDED) {
+              authLog('Single sign-on session ended; sign in again.')
+              clearSsoSession()
+              bolt.closeConnection()
+              store.dispatch(
+                discovery.updateDiscoveryConnection({
+                  SSOError: SSO_SESSION_ENDED_TEXT
+                })
+              )
+              store.dispatch(setActiveConnection(null))
               return
             }
             // If no connection because of auth failure, close and unset active connection
@@ -903,22 +1083,20 @@ export const retainCredentialsSettingsEpic = (action$: any, store: any) => {
         connection &&
         (connection.username || connection.password)
       ) {
-        memoryUsername = connection.username
-        memoryPassword = connection.password
+        memoryCredentials = {
+          host: connection.host,
+          username: connection.username,
+          password: connection.password
+        }
         connection.username = ''
         connection.password = ''
         return store.dispatch(updateConnection(connection))
       }
-      if (
-        action.shouldRetain &&
-        memoryUsername &&
-        memoryPassword &&
-        connection
-      ) {
-        connection.username = memoryUsername
-        connection.password = memoryPassword
-        memoryUsername = ''
-        memoryPassword = ''
+      const memory = connection && memoryCredentialsFor(connection.host)
+      if (action.shouldRetain && memory?.username && memory.password) {
+        connection.username = memory.username
+        connection.password = memory.password
+        memoryCredentials = null
         return store.dispatch(updateConnection(connection))
       }
     })

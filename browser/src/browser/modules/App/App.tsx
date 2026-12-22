@@ -18,7 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { setEditorTheme } from 'neo4j-arc/cypher-language-support'
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect } from 'react'
 import { connect } from 'react-redux'
 import { withBus } from 'react-suber'
 import { ThemeProvider } from 'styled-components'
@@ -26,7 +26,6 @@ import { ThemeProvider } from 'styled-components'
 import asTitleString from '../DocTitle/titleStringBuilder'
 import FeatureToggleProvider from '../FeatureToggle/FeatureToggleProvider'
 import Main from '../Main/Main'
-import Segment, { MetricsData } from '../Segment'
 import Sidebar from '../Sidebar/Sidebar'
 import BrowserSyncInit from '../Sync/BrowserSyncInit'
 import UserInteraction from '../UserInteraction'
@@ -46,10 +45,7 @@ import {
   getDesktopTheme
 } from 'browser-components/desktop-api/desktop-api.handlers'
 import useDerivedTheme from 'browser-hooks/useDerivedTheme'
-import { CannyLoader } from 'browser-services/canny'
 import * as themes from 'browser/styles/themes'
-import { version } from 'project-root/package.json'
-import { isRunningE2ETest } from 'services/utils'
 import { GlobalState } from 'shared/globalState'
 import { URL_ARGUMENTS_CHANGE, inWebEnv } from 'shared/modules/app/appDuck'
 import { getErrorMessage } from 'shared/modules/commands/commandsDuck'
@@ -64,14 +60,11 @@ import {
   getConnectionState,
   getLastConnectionUpdate,
   getUseDb,
-  isConnected,
-  isConnectedAuraHost
+  isConnected
 } from 'shared/modules/connections/connectionsDuck'
 import {
   findDatabaseByNameOrAlias,
-  getEdition,
   getTrialStatus,
-  isServerConfigDone,
   shouldAllowOutgoingConnections
 } from 'shared/modules/dbMeta/dbMetaDuck'
 import {
@@ -86,20 +79,11 @@ import {
   getBrowserSyncConfig,
   getTheme
 } from 'shared/modules/settings/settingsDuck'
-import { getOpenDrawer, open } from 'shared/modules/sidebar/sidebarDuck'
+import { getOpenDrawer } from 'shared/modules/sidebar/sidebarDuck'
 import { toggle } from 'shared/modules/sidebar/sidebarDuck'
 import { getMetadata, getUserAuthStatus } from 'shared/modules/sync/syncDuck'
-import {
-  METRICS_EVENT,
-  getConsentBannerShownCount,
-  udcInit,
-  updateUdcData
-} from 'shared/modules/udc/udcDuck'
-import { getTelemetrySettings } from 'shared/utils/selectors'
 
 export const MAIN_WRAPPER_DOM_ID = 'MAIN_WRAPPER_DOM_ID'
-
-declare let SEGMENT_KEY: string
 
 export function App(props: any) {
   const [derivedTheme, setEnvironmentTheme] = useDerivedTheme(
@@ -116,39 +100,6 @@ export function App(props: any) {
 
   useKeyboardShortcuts(props.bus)
 
-  const eventMetricsCallback = useRef((_: MetricsData) => _)
-  const segmentTrackCallback = useRef((_: MetricsData) => _)
-
-  useEffect(() => {
-    const unsub =
-      props.bus &&
-      props.bus.take(
-        METRICS_EVENT,
-        ({ category, label, data: originalData }: MetricsData) => {
-          if (!isRunningE2ETest() && props.telemetrySettings.allowUserStats) {
-            const data = {
-              browserVersion: version,
-              neo4jEdition: props.edition,
-              connectedTo: props.connectedTo,
-              ...originalData
-            }
-            eventMetricsCallback &&
-              eventMetricsCallback.current &&
-              eventMetricsCallback.current({ category, label, data })
-            segmentTrackCallback &&
-              segmentTrackCallback.current &&
-              segmentTrackCallback.current({ category, label, data })
-          }
-        }
-      )
-    return () => unsub && unsub()
-  }, [props.telemetrySettings.allowUserStats, props.bus])
-
-  useEffect(() => {
-    const initAction = udcInit()
-    props.bus && props.bus.send(initAction.type, initAction)
-  }, [props.bus])
-
   const {
     browserSyncAuthStatus,
     browserSyncConfig,
@@ -156,7 +107,6 @@ export function App(props: any) {
     bus,
     codeFontLigatures,
     connectionState,
-    consentBannerShownCount,
     isDatabaseUnavailable,
     defaultConnectionData,
     drawer,
@@ -166,14 +116,10 @@ export function App(props: any) {
     lastConnectionUpdate,
     loadExternalScripts,
     loadSync,
-    openSettingsDrawer,
-    setConsentBannerShownCount,
     store,
     syncConsent,
-    telemetrySettings,
     titleString,
-    useDb,
-    updateDesktopUDCSettings
+    useDb
   } = props
 
   useEffect(() => {
@@ -185,17 +131,6 @@ export function App(props: any) {
     <ErrorBoundary>
       <DesktopApi
         onMount={(...args: any[]) => {
-          const { allowSendStats, allowSendReports, trackingId } = args[1]
-            ?.global?.settings || {
-            allowSendReports: false,
-            allowSendStats: false
-          }
-          updateDesktopUDCSettings({
-            allowCrashReportsInDesktop: allowSendReports,
-            allowUserStatsInDesktop: allowSendStats,
-            desktopTrackingId: trackingId
-          })
-
           buildConnectionCreds(...args, { defaultConnectionData })
             .then(creds => bus.send(INJECTED_DISCOVERY, creds))
             .catch(() => bus.send(INITIAL_SWITCH_CONNECTION_FAILED))
@@ -218,21 +153,6 @@ export function App(props: any) {
         onArgumentsChange={(argsString: any) => {
           bus.send(URL_ARGUMENTS_CHANGE, { url: `?${argsString}` })
         }}
-        onApplicationSettingsSaved={(...args: any[]) => {
-          const { allowSendStats, allowSendReports, trackingId } = args[1]
-            ?.global?.settings || {
-            allowSendReports: false,
-            allowSendStats: false
-          }
-          updateDesktopUDCSettings({
-            allowCrashReportsInDesktop: allowSendReports,
-            allowUserStatsInDesktop: allowSendStats,
-            desktopTrackingId: trackingId
-          })
-        }}
-        setEventMetricsCallback={(fn: any) =>
-          (eventMetricsCallback.current = fn)
-        }
       />
       <PerformanceOverlay />
       <ThemeProvider theme={themeData}>
@@ -240,17 +160,6 @@ export function App(props: any) {
           <FileDrop store={store}>
             <StyledWrapper className={wrapperClassNames}>
               <UserInteraction />
-              {loadExternalScripts && (
-                <>
-                  <Segment
-                    segmentKey={SEGMENT_KEY}
-                    setTrackCallback={(fn: any) =>
-                      (segmentTrackCallback.current = fn)
-                    }
-                  />
-                  <CannyLoader />
-                </>
-              )}
               {syncConsent && loadExternalScripts && loadSync && (
                 <BrowserSyncInit
                   authStatus={browserSyncAuthStatus}
@@ -273,15 +182,6 @@ export function App(props: any) {
                       errorMessage={errorMessage}
                       useDb={useDb}
                       isDatabaseUnavailable={isDatabaseUnavailable}
-                      showUdcConsentBanner={
-                        telemetrySettings.source === 'BROWSER_SETTING' &&
-                        consentBannerShownCount <= 5
-                      }
-                      dismissConsentBanner={() => setConsentBannerShownCount(6)}
-                      incrementConsentBannerShownCount={() =>
-                        setConsentBannerShownCount(consentBannerShownCount + 1)
-                      }
-                      openSettingsDrawer={openSettingsDrawer}
                       trialStatus={props.trialStatus}
                     />
                   </StyledMainWrapper>
@@ -323,45 +223,14 @@ const mapStateToProps = (state: GlobalState) => {
     isWebEnv: inWebEnv(state),
     useDb,
     isDatabaseUnavailable,
-    telemetrySettings: getTelemetrySettings(state),
-    consentBannerShownCount: getConsentBannerShownCount(state),
-    edition: isServerConfigDone(state) ? getEdition(state) : 'PENDING',
-    connectedTo: isConnected(state)
-      ? isConnectedAuraHost(state)
-        ? 'AURA HOST'
-        : 'NON-AURA HOST'
-      : 'NOT CONNECTED',
     trialStatus: getTrialStatus(state)
   }
 }
-type DesktopTrackingSettings = {
-  allowUserStatsInDesktop: boolean
-  allowCrashReportsInDesktop: boolean
-  desktopTrackingId?: string
-}
+
 const mapDispatchToProps = (dispatch: any) => {
   return {
     handleNavClick: (id: any) => {
       dispatch(toggle(id))
-    },
-    setConsentBannerShownCount: (consentBannerShownCount: number) => {
-      dispatch(updateUdcData({ consentBannerShownCount }))
-    },
-    updateDesktopUDCSettings: ({
-      allowUserStatsInDesktop,
-      allowCrashReportsInDesktop,
-      desktopTrackingId
-    }: DesktopTrackingSettings) => {
-      dispatch(
-        updateUdcData({
-          allowUserStatsInDesktop,
-          allowCrashReportsInDesktop,
-          desktopTrackingId
-        })
-      )
-    },
-    openSettingsDrawer: () => {
-      dispatch(open('settings'))
     }
   }
 }

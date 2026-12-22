@@ -117,8 +117,5 @@ declare global {
   }
   interface Window {
     neo4jDesktopApi: unknown
-    Canny?: { (command: string, options?: unknown): void }
-    IsCannyLoaded?: boolean
-    attachEvent?: typeof window.addEventListener
   }
 }

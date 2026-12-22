@@ -27,7 +27,7 @@ public interface IndexStats {
     long populated(IndexType type);
 
     /**
-     * The index types the Operations Manual 2026.10 documents a metric pair for, with the {@code <type>} segment of
+     * The index types the Operations Manual 2026.11 documents a metric pair for, with the {@code <type>} segment of
      * {@code index.<type>.queried} and {@code index.<type>.populated} as the manual spells it. The adapter maps each
      * to Neo4j's own index type, so a Neo4j that renames or drops one fails to compile the adapter rather than
      * emitting a metric under a new name.

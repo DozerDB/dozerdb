@@ -50,6 +50,12 @@ describe(':sysinfo command', () => {
         'not.have.text',
         '-'
       )
+      // From Neo4j 2026.11 a new database is a block store, whose
+      // ids_in_use.property is -1, as the Operations Manual documents.
+      // Browser shows the value as reported.
+      if (Cypress.config('serverVersion') >= 2026.11) {
+        cy.get('[data-testid="Property ID"]').should('have.text', '-1')
+      }
 
       // Clear
       cy.executeCommand('MATCH (a:TestLabel) DETACH DELETE a')

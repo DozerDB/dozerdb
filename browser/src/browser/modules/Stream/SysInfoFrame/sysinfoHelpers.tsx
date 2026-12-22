@@ -17,12 +17,16 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
 import React from 'react'
 
 import { toKeyString } from 'neo4j-arc/common'
 
 import { flattenAttributes, mapSysInfoRecords } from './sysinfoUtils'
-import { toHumanReadableBytes } from 'services/utils'
+import { quoteCypherString, toHumanReadableBytes } from 'services/utils'
 
 /*
 The database provides a number of ways to monitor it's health, we use JMX MBeans.
@@ -133,7 +137,9 @@ function constructQuery({
   parts.push(baseMetricName)
   const metricName = parts.join('.')
 
-  return `CALL dbms.queryJmx("${metricsPrefix}.metrics:name=${metricsPrefix}.${metricName}") YIELD name, attributes RETURN "${group}" AS group, name, attributes`
+  return `CALL dbms.queryJmx(${quoteCypherString(
+    `${metricsPrefix}.metrics:name=${metricsPrefix}.${metricName}`
+  )}) YIELD name, attributes RETURN ${quoteCypherString(group)} AS group, name, attributes`
 }
 
 export function sysinfoQuery({

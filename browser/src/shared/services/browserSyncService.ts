@@ -17,18 +17,37 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import firebase from 'firebase/app'
-import 'firebase/auth'
-import 'firebase/database'
+/*
+ *  Modifications Copyright (c) DozerDB
+ *  https://dozerdb.org
+ */
+import firebase from '@firebase/app'
+import '@firebase/auth'
+import '@firebase/database'
+
+// Importing @firebase/auth and @firebase/database registers their services on the
+// namespace; their type declarations mark the accessors optional.
+const auth = () => {
+  if (!firebase.auth) {
+    throw new Error('Firebase Auth is not registered')
+  }
+  return firebase.auth()
+}
+
+const database = () => {
+  if (!firebase.database) {
+    throw new Error('Firebase Realtime Database is not registered')
+  }
+  return firebase.database()
+}
 
 const appIsInitialized = () => firebase.apps.length && firebase.apps.length > 0
 
 export const authenticate = (dataToken: any, onSignout: any = null) => {
-  return firebase
-    .auth()
+  return auth()
     .signInWithCustomToken(dataToken)
     .then(a => {
-      firebase.auth().onAuthStateChanged(user => {
+      auth().onAuthStateChanged(user => {
         if (!user || !user.uid) {
           onSignout && onSignout()
         }
@@ -46,24 +65,24 @@ export const initialize = (config: any) => {
 }
 
 export const status = () => {
-  return firebase.database().ref('.info/connected')
+  return database().ref('.info/connected')
 }
 
 export const getResourceFor = (userId: any) => {
-  return firebase.database().ref(`users/${userId}`)
+  return database().ref(`users/${userId}`)
 }
 
 export const syncResourceFor = (userId: any, key: any, value: any) => {
-  const userRef = firebase.database().ref(`users/${userId}`)
+  const userRef = database().ref(`users/${userId}`)
   userRef.child(key).set(value)
 }
 
 export const setupUser = (userId: any, initialData: any) => {
-  firebase.database().ref(`users/${userId}`).set(initialData)
+  database().ref(`users/${userId}`).set(initialData)
 }
 
 export const signOut = () => {
   if (appIsInitialized()) {
-    firebase.auth().signOut()
+    auth().signOut()
   }
 }

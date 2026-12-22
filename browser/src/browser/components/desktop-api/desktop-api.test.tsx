@@ -161,39 +161,4 @@ describe('<DesktopApi>', () => {
     expect(fn).toHaveBeenCalledTimes(1)
     expect(fn).toHaveBeenLastCalledWith(newArgsString)
   })
-  test('calls sendMetrics callback if setEventMetricsCallback is set', () => {
-    // Given
-    let componentMetricsCallback = (_: any) => undefined
-    const metricsCallArgs = {
-      category: 'metrics_test',
-      label: 'runs',
-      data: { x: 1 }
-    }
-    const fn = (takeMetrics: any) => (componentMetricsCallback = takeMetrics)
-    const integrationPoint = {
-      sendMetrics: jest.fn()
-    }
-
-    // When
-    render(
-      <DesktopApi
-        integrationPoint={integrationPoint}
-        setEventMetricsCallback={fn}
-      />
-    )
-
-    // Then
-    expect(integrationPoint.sendMetrics).toHaveBeenCalledTimes(0)
-
-    // When
-    componentMetricsCallback(metricsCallArgs)
-
-    // Then
-    expect(integrationPoint.sendMetrics).toHaveBeenCalledTimes(1)
-    expect(integrationPoint.sendMetrics).toHaveBeenLastCalledWith(
-      metricsCallArgs.category,
-      metricsCallArgs.label,
-      metricsCallArgs.data
-    )
-  })
 })

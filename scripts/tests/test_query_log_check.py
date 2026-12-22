@@ -4,9 +4,13 @@ import contextlib
 import copy
 import importlib.util
 import io
+import json
+import os
 import pathlib
 import sys
+import tempfile
 import unittest
+from unittest import mock
 
 SCRIPTS = pathlib.Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(SCRIPTS))  # query-log-check.py imports the smoke helper beside it
@@ -109,16 +113,17 @@ class MatcherTests(unittest.TestCase):
         self.assertEqual(match.fields['database'], 'neo4j')
 
     def test_a_failed_query_entry_yields_its_reason_and_its_stack_trace_apart(self):
-        fail = next(e for e in INVENTORY.examples if e['id'] == 'fail-verbose-no-database')
+        fail = next(e for e in INVENTORY.examples if e['id'] == 'fail-verbose-bolt')
         [match] = INVENTORY.matches('ERROR', entry_text(fail))
-        self.assertEqual(match.fields['failureReason'], "Invalid input '(': expected an expression")
+        self.assertEqual(match.fields['failureReason'], '/ by zero')
         self.assertTrue(match.fields['stacktrace'].startswith('org.neo4j.exceptions.ProbeException: '))
         self.assertIn('\n\tat ', match.fields['stacktrace'])
 
     def test_a_multi_line_reason_keeps_its_lines_and_the_stack_trace_starts_at_the_throwable(self):
-        fail = next(e for e in INVENTORY.examples if e['id'] == 'fail-verbose-no-database')
+        fail = next(e for e in INVENTORY.examples if e['id'] == 'fail-verbose-bolt')
         reason = "Invalid input '(': expected an expression (line 1, column 10 (offset: 9))\n\"RETURN 1 (\"\n          ^"
-        line = fail['line'].replace("Invalid input '(': expected an expression", reason)
+        self.assertTrue(fail['line'].endswith(' - / by zero'))
+        line = fail['line'][:-len('/ by zero')] + reason
         text = line + '\norg.neo4j.exceptions.SyntaxException: ' + reason + '\n\tat org.neo4j.Probe.run(Probe.java:1)'
         [match] = INVENTORY.matches('ERROR', text)
         self.assertEqual(match.fields['failureReason'], reason)
@@ -345,3 +350,102 @@ class InventoryValidationTests(unittest.TestCase):
     def test_the_marker_has_at_most_an_alternative_per_kind(self):
         self.assertIn("field 'transaction.event': the segment has more alternatives than the pattern has kinds",
                       self.invalid(lambda d: self.row(d, 'transaction.event')['plain'].update(segment='A: |B: |C: |D: ')))
+
+
+HTTP_SOURCE_SEGMENT = 'server-session\thttp\t127.0.0.1\t/db/neo4j/tx/commit\tneo4j - neo4j - '
+
+
+class ThresholdServer:
+    """A server whose query.log is written the way INFO with a one-second threshold writes it: every failure as a
+    failed-query entry, and a succeeding query only when it took the next of elapsed (milliseconds; None: hidden).
+    Each request takes request_seconds on the clock."""
+
+    def __init__(self, home, elapsed, clock=None, request_seconds=0):
+        self.mode, self.home = 'plugin', home
+        (home / 'logs').mkdir()
+        self.elapsed, self.clock, self.request_seconds = list(elapsed), clock, request_seconds
+        self.fast = []
+
+    def write(self, level, message):
+        with (self.home / 'logs/query.log').open('a') as log:
+            log.write(f'2026-11-19 23:00:00.000+0000 {level:<5} {message}\n')
+
+    def request(self, path, body):
+        if self.clock:
+            self.clock.now += self.request_seconds
+        text = body['statements'][0]['statement']
+        if text.startswith('UNWIND [0] AS zero RETURN 1 / zero AS '):
+            self.write('ERROR', f'transaction id:12 - 1 ms: (planning: 1, waiting: 0) - 0 B - 0 page hits, '
+                                f'0 page faults - {HTTP_SOURCE_SEGMENT}{text} - {{}} - runtime=slotted - {{}} - '
+                                '/ by zero')
+            return json.dumps({'results': [], 'errors': [{'code': 'Neo.ClientError.Statement.ArithmeticError'}]})
+        self.fast.append(text)
+        took = self.elapsed.pop(0) if self.elapsed else None
+        if took is not None:
+            self.write('INFO', f'transaction id:15 - {took} ms: (planning: 1, waiting: 0) - 72 B - 1 page hits, '
+                               f'0 page faults - {HTTP_SOURCE_SEGMENT}{text} - {{}} - runtime=pipelined - {{}}')
+        return json.dumps({'results': [{'columns': [], 'data': []}], 'errors': []})
+
+
+class Clock:
+    def __init__(self):
+        self.now = 1000.0
+
+    def __call__(self):
+        return self.now
+
+    def sleep(self, seconds):
+        self.now += seconds
+
+
+class ThresholdTests(unittest.TestCase):
+    """INFO with a one-second threshold hides a query that ran under it. A loaded host can make the "fast" query
+    reach the threshold, which the product then rightly writes: the entry's own elapsed time tells the two apart."""
+
+    def setUp(self):
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.home = pathlib.Path(directory.name)
+        environ = {key: value for key, value in os.environ.items() if key != check.wait_limit.VARIABLE}
+        patch = mock.patch.dict(os.environ, environ, clear=True)
+        patch.start()
+        self.addCleanup(patch.stop)
+        self.clock = Clock()
+        for target, replacement in (('time.monotonic', self.clock), ('time.sleep', self.clock.sleep)):
+            patcher = mock.patch(target, replacement)
+            patcher.start()
+            self.addCleanup(patcher.stop)
+
+    def run_check(self, server):
+        check.expect_info_with_threshold(check.QueryLog(server, INVENTORY), server, 'unit')
+
+    def test_a_hidden_fast_query_passes(self):
+        server = ThresholdServer(self.home, [None])
+        self.run_check(server)
+        self.assertEqual(len(server.fast), 1)
+
+    def test_a_query_written_under_the_threshold_fails_at_once(self):
+        server = ThresholdServer(self.home, [3, None])
+        with self.assertRaises(AssertionError) as raised:
+            self.run_check(server)
+        self.assertIn('under the threshold was written at INFO (3 ms)', str(raised.exception))
+        self.assertEqual(len(server.fast), 1)
+
+    def test_a_query_the_host_made_slow_is_written_rightly_and_the_check_tries_again(self):
+        server = ThresholdServer(self.home, [1000, 1450, None])
+        self.run_check(server)
+        self.assertEqual(len(server.fast), 3)
+        self.assertEqual(len(set(server.fast)), 3, 'each attempt has a new marker')
+
+    def test_a_query_under_the_threshold_after_slow_ones_still_fails(self):
+        server = ThresholdServer(self.home, [1200, 999])
+        with self.assertRaises(AssertionError) as raised:
+            self.run_check(server)
+        self.assertIn('(999 ms)', str(raised.exception))
+
+    def test_a_host_too_slow_for_any_run_under_the_threshold_fails_at_the_wait_limit(self):
+        server = ThresholdServer(self.home, [1500] * 100, clock=self.clock, request_seconds=20)
+        with self.assertRaises(AssertionError) as raised:
+            self.run_check(server)
+        self.assertIn('within 120 s', str(raised.exception))
+        self.assertLess(len(server.fast), 10)

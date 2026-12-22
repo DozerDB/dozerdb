@@ -21,7 +21,7 @@ import org.dozerdb.metrics.settings.MetricsConfiguration;
 
 /**
  * Serves the {@link PrometheusExposition} over plain HTTP at {@value #PATH} on {@code server.metrics.prometheus.endpoint}
- * (Operations Manual 2026.10, "Expose metrics": default {@code localhost:2004}, which also supplies a missing host,
+ * (Operations Manual 2026.11, "Expose metrics": default {@code localhost:2004}, which also supplies a missing host,
  * so {@code :port} binds localhost), as Neo4j's endpoint does: no TLS, no authentication, text format 0.0.4.
  * Any other path is answered 404.
  *

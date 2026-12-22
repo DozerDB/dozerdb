@@ -123,7 +123,7 @@ public class DozerDbCypherEngineProvider extends QueryEngineProvider {
             deps.satisfyDependency(combinedCacheStatistics);
             CompilerFactory innerCompilerFactory = makeCompilerFactory(
                     queryService, spi, parsingConfig, innerPlannerConfig, runtimeConfig, innerQueryCaches);
-            return new SystemExecutionEngine(
+            return new ReleaseGatedEngines.System(
                     queryService,
                     spi.logProvider(),
                     queryCaches,
@@ -134,15 +134,15 @@ public class DozerDbCypherEngineProvider extends QueryEngineProvider {
                     multiVersion);
         }
         if (spi.databaseConfig().get(GraphDatabaseInternalSettings.snapshot_query)) {
-            return new SnapshotExecutionEngine(
+            return new ReleaseGatedEngines.Snapshot(
                     queryService, spi.databaseConfig(), queryCaches, spi.logProvider(), compilerFactory);
         }
 
         if (multiVersion) {
-            return new MultiVersionExecutionEngine(
+            return new ReleaseGatedEngines.MultiVersion(
                     queryService, spi.databaseConfig(), queryCaches, spi.logProvider(), compilerFactory);
         }
-        return new ExecutionEngine(queryService, queryCaches, spi.logProvider(), compilerFactory);
+        return new ReleaseGatedEngines.Standard(queryService, queryCaches, spi.logProvider(), compilerFactory);
     }
 
     private CypherQueryCaches makeCypherQueryCaches(

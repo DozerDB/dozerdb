@@ -23,6 +23,7 @@ import org.dozerdb.metrics.Await;
 import org.dozerdb.metrics.JmxQueries;
 import org.dozerdb.metrics.MetricsServers;
 import org.dozerdb.metrics.settings.MetricsSettings;
+import org.dozerdb.test.WaitLimit;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The database transaction metrics (Operations Manual 2026.10, "Database transaction metrics") as an administrator
+ * The database transaction metrics (Operations Manual 2026.11, "Database transaction metrics") as an administrator
  * observes them: {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.database.neo4j.transaction.<metric>")}.
  * Each test provokes the real event on the default database and reads the metrics through the system database,
  * so the reading transaction is never among the transactions observed.
@@ -158,7 +159,7 @@ class TransactionMetricsIT {
                     lockInOrder(first, second, bothHoldTheirFirstLock),
                     lockInOrder(second, first, bothHoldTheirFirstLock)));
             for (Future<Boolean> outcome : outcomes) {
-                outcome.get(60, TimeUnit.SECONDS);
+                outcome.get(WaitLimit.SECONDS, TimeUnit.SECONDS);
             }
         } finally {
             threads.shutdownNow();
@@ -173,7 +174,7 @@ class TransactionMetricsIT {
             try (Transaction tx = db.beginTx()) {
                 Node node = tx.getNodeByElementId(firstNode);
                 node.setProperty("locked", true);
-                barrier.await(30, TimeUnit.SECONDS);
+                barrier.await(WaitLimit.SECONDS, TimeUnit.SECONDS);
                 tx.getNodeByElementId(secondNode).setProperty("locked", true);
                 tx.commit();
                 return true;

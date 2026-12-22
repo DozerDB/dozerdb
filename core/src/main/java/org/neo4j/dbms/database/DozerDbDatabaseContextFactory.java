@@ -47,7 +47,6 @@ import org.neo4j.kernel.database.NamedDatabaseId;
 import org.neo4j.kernel.impl.api.ExternalIdReuseConditionProvider;
 import org.neo4j.kernel.impl.api.LeaseService;
 import org.neo4j.kernel.impl.api.TransactionalProcessFactory;
-import org.neo4j.kernel.impl.api.TransactionsFactory;
 import org.neo4j.kernel.impl.constraints.DozerDbConstraintSemantics;
 import org.neo4j.kernel.impl.core.IsolatedTransactionVectorStoreCreator;
 import org.neo4j.kernel.impl.factory.AccessCapabilityFactory;
@@ -129,7 +128,7 @@ public class DozerDbDatabaseContextFactory
                     deviceMapper,
                     new CommunityVersionStorageFactory(),
                     databaseConfig,
-                    LeaseService.NO_LEASES,
+                    () -> LeaseService.NO_LEASES,
                     () -> DatabaseCreationContext.selectStorageEngine(
                             globalModule.getFileSystem(),
                             globalModule.getNeo4jLayout(),
@@ -152,13 +151,18 @@ public class DozerDbDatabaseContextFactory
                     controllerService,
                     new DatabaseTracers(globalModule.getTracers(), namedDatabaseId),
                     globalModule.getDefaultCommandCommitListeners(),
-                    TransactionsFactory.DEFAULT,
+                    org.dozerdb.security.SchemaChangeLog.wrap(
+                            org.neo4j.kernel.impl.api.AuthorizedKernelTransactions.FACTORY,
+                            globalModule
+                                    .getGlobalDependencies()
+                                    .resolveDependency(org.dozerdb.security.SecurityEvidenceLog.class)),
                     databaseMonitorsFactory(databaseLogIdentifier),
                     globalModule.getExceptionHandlerService(),
                     EMPTY_CREATION_OPTIONS,
                     new LogPruneStrategyFactory(),
-                    false,
-                    false);
+                    () -> false,
+                    () -> false,
+                    () -> null);
             kernelDatabase = new Database(creationContext);
             context = new StandaloneDatabaseContext(kernelDatabase);
         }

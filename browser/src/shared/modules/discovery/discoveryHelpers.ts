@@ -18,12 +18,7 @@
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
 import { pick } from 'lodash'
-import {
-  DiscoveryResult,
-  FetchError,
-  authLog,
-  fetchDiscoveryDataFromUrl
-} from 'neo4j-client-sso'
+import { authLog } from 'neo4j-client-sso'
 
 import { getDiscoveryEndpoint } from 'services/bolt/boltHelpers'
 import { boltToHttp, boltUrlsHaveSameHost } from 'services/boltscheme.utils'
@@ -33,6 +28,19 @@ import {
 } from 'shared/modules/connections/connectionsDuck'
 import { NEO4J_CLOUD_DOMAINS } from 'shared/modules/settings/settingsDuck'
 import { parseURLWithDefaultProtocol, isCloudHost } from 'shared/services/utils'
+import {
+  DiscoveryResult,
+  FetchError,
+  fetchDiscoveryDataFromUrl
+} from 'shared/services/sso/ssoDiscovery'
+import {
+  HostingDiscovery,
+  ProviderList,
+  hostingProviders,
+  isDiscoveryDocumentUrl,
+  mergedProviders,
+  vouchedProviders
+} from 'shared/services/sso/providerOrigin'
 
 type ExtraDiscoveryFields = {
   host?: string
@@ -82,6 +90,15 @@ type DataFromPreviousAction = {
   discoveryConnection?: Connection
 }
 
+export type MergedDiscoveryData = DiscoverableData & {
+  // What the hosting server's own discovery endpoint (the server that served this Browser) advertises: the only
+  // source trusted to start a sign-in without the user's choice.
+  hostingServer?: HostingDiscovery
+  // Every provider list accepted from this discovery, each for its own server (a sign-in callback is checked
+  // against the list of the server it was started for).
+  providerLists: ProviderList[]
+}
+
 type GetAndMergeDiscoveryDataParams = {
   action: DataFromPreviousAction
   hostedUrl: string
@@ -93,6 +110,9 @@ type TaggedDiscoveryData = DiscoverableData & {
   urlMissing: boolean
   host: string
   onlyCheckForHost: boolean
+  // The URL Browser fetched this discovery from, if any, and the Bolt server it asked (its own address).
+  fetchedFrom: string | undefined
+  askedFor?: string
 }
 
 type DiscoveryDataSource =
@@ -117,7 +137,7 @@ export async function getAndMergeDiscoveryData({
   hostedUrl,
   hasDiscoveryEndpoint,
   generateBoltUrlWithAllowedScheme
-}: GetAndMergeDiscoveryDataParams): Promise<DiscoverableData | null> {
+}: GetAndMergeDiscoveryDataParams): Promise<MergedDiscoveryData | null> {
   const { sessionStorageHost, forceUrl, discoveryConnection } = action
 
   let dataFromForceUrl: DiscoverableData = {}
@@ -149,31 +169,33 @@ export async function getAndMergeDiscoveryData({
     dataFromConnection = onlyTruthyValues(discovered)
   }
 
-  const sessionStorageHostPromise = sessionStorageHost
-    ? fetchBrowserDiscoveryDataFromUrl(
-        boltToHttp(generateBoltUrlWithAllowedScheme(sessionStorageHost))
-      )
-    : Promise.resolve(null)
+  // A Bolt server answers discovery on its own address.
+  const ownDiscoveryUrl = (boltHost: string | undefined) =>
+    boltHost
+      ? boltToHttp(generateBoltUrlWithAllowedScheme(boltHost))
+      : undefined
+  const sessionStorageHostUrl = ownDiscoveryUrl(sessionStorageHost || undefined)
+  const forceUrlHostUrl = ownDiscoveryUrl(dataFromForceUrl.host)
+  const discoveryConnectionHostUrl = ownDiscoveryUrl(dataFromConnection.host)
+  const discoveryEndpointUrl = hasDiscoveryEndpoint
+    ? getDiscoveryEndpoint(hostedUrl)
+    : undefined
+  const fetchOrNull = (url: string | undefined) =>
+    url ? fetchBrowserDiscoveryDataFromUrl(url) : Promise.resolve(null)
 
-  const forceUrlHostPromise = dataFromForceUrl.host
-    ? fetchBrowserDiscoveryDataFromUrl(
-        boltToHttp(generateBoltUrlWithAllowedScheme(dataFromForceUrl.host))
-      )
-    : Promise.resolve(null)
-
-  const discoveryConnectionHostPromise = dataFromConnection.host
-    ? fetchBrowserDiscoveryDataFromUrl(
-        boltToHttp(generateBoltUrlWithAllowedScheme(dataFromConnection.host))
-      )
-    : Promise.resolve(null)
-
-  const discoveryUrlParamPromise = action.discoveryUrl
-    ? fetchBrowserDiscoveryDataFromUrl(action.discoveryUrl)
-    : Promise.resolve(null)
-
-  const discoveryEndpointPromise = hasDiscoveryEndpoint
-    ? fetchBrowserDiscoveryDataFromUrl(getDiscoveryEndpoint(hostedUrl))
-    : Promise.resolve(null)
+  const sessionStorageHostPromise = fetchOrNull(sessionStorageHostUrl)
+  const forceUrlHostPromise = fetchOrNull(forceUrlHostUrl)
+  const discoveryConnectionHostPromise = fetchOrNull(discoveryConnectionHostUrl)
+  // A link's discovery URL is read only when it can be a server's discovery document (the root, no query).
+  const discoveryUrl = isDiscoveryDocumentUrl(action.discoveryUrl)
+    ? action.discoveryUrl
+    : undefined
+  if (action.discoveryUrl && !discoveryUrl)
+    authLog(
+      'Ignoring the discoveryURL: a server answers discovery at its root, without a path or query.'
+    )
+  const discoveryUrlParamPromise = fetchOrNull(discoveryUrl)
+  const discoveryEndpointPromise = fetchOrNull(discoveryEndpointUrl)
 
   // Promise all is safe since fetchDataFromDiscoveryUrl never rejects
   const [
@@ -191,11 +213,13 @@ export async function getAndMergeDiscoveryData({
   ])
 
   // Ordered by importance, top-most data takes precedence
-  const normalisedDiscoveryData: TaggedDiscoveryData[] = [
+  const foundDiscoveryData: TaggedDiscoveryData[] = [
     {
       source: CONNECT_FORM,
       urlMissing: sessionStorageHostData === null,
       ...sessionStorageHostData,
+      fetchedFrom: sessionStorageHostUrl,
+      askedFor: sessionStorageHost || undefined,
       host: sessionStorageHostData?.host || sessionStorageHost
     },
     {
@@ -206,23 +230,29 @@ export async function getAndMergeDiscoveryData({
       urlMissing: forceUrlHostData === null,
       ...dataFromForceUrl,
       ...forceUrlHostData,
+      fetchedFrom: forceUrlHostUrl,
+      askedFor: dataFromForceUrl.host,
       host: forceUrlHostData?.host || dataFromForceUrl.host
     },
     {
       source: DISCOVERY_URL,
       urlMissing: discoveryUrlParamData === null,
-      ...discoveryUrlParamData
+      ...discoveryUrlParamData,
+      fetchedFrom: discoveryUrl
     },
     {
       source: DISCOVERY_CONNECTION,
       urlMissing: discoveryConnectionHostData === null,
       ...discoveryConnectionHostData,
+      fetchedFrom: discoveryConnectionHostUrl,
+      askedFor: dataFromConnection.host,
       host: discoveryConnectionHostData?.host || discoveryConnection?.host
     },
     {
       source: DISCOVERY_ENDPOINT,
       urlMissing: discoveryEndpointData === null,
-      ...discoveryEndpointData
+      ...discoveryEndpointData,
+      fetchedFrom: discoveryEndpointUrl
     }
   ].filter((entry): entry is TaggedDiscoveryData => {
     if ('onlyCheckForHost' in entry && !entry.onlyCheckForHost) {
@@ -246,6 +276,46 @@ export async function getAndMergeDiscoveryData({
     return true
   })
 
+  // Each source's providers enter here, for the server the source names, or not at all: only the serving server's
+  // own discovery endpoint, or discovery served by the named server's own host, speaks for that server. A server
+  // Browser asked on its own address also keeps its list for that address when its discovery names another.
+  const providerLists: ProviderList[] = []
+  const normalisedDiscoveryData: TaggedDiscoveryData[] = foundDiscoveryData.map(
+    entry => {
+      const target = generateBoltUrlWithAllowedScheme(entry.host)
+      // The Bolt URL whose discovery address Browser derived itself for this source (fetchedFrom), if any.
+      const askedFor = entry.askedFor
+        ? generateBoltUrlWithAllowedScheme(entry.askedFor)
+        : undefined
+      const { SSOProviders, SSOProvidersFor, ownAddress } =
+        entry.source === DISCOVERY_ENDPOINT
+          ? hostingProviders(target, entry.SSOProviders)
+          : vouchedProviders(
+              entry.fetchedFrom,
+              target,
+              entry.SSOProviders,
+              askedFor
+            )
+      const own: ProviderList = { SSOProviders, SSOProvidersFor, ownAddress }
+      const asked =
+        askedFor && askedFor !== target
+          ? vouchedProviders(
+              entry.fetchedFrom,
+              askedFor,
+              entry.SSOProviders,
+              askedFor
+            )
+          : {}
+      for (const list of [own, asked])
+        if (list.SSOProviders?.length) providerLists.push(list)
+      if (entry.SSOProviders?.length && !own.SSOProviders?.length)
+        authLog(
+          `Dropping SSO providers from ${entry.source} for ${target}: not served by that server.`
+        )
+      return { ...entry, ...own }
+    }
+  )
+
   if (normalisedDiscoveryData.length === 0) {
     authLog('No valid discovery data found, aborting SSO flow')
     return null
@@ -265,13 +335,17 @@ export async function getAndMergeDiscoveryData({
     'host',
     'encrypted',
     'SSOError',
-    'SSOProviders',
     'neo4jVersion',
     'hasForceUrl'
   ]
 
-  let mergedDiscoveryData = pick(mainDiscoveryData, keysToCopy)
-  if (otherDiscoveryData.length > 1) {
+  const target = generateBoltUrlWithAllowedScheme(mainDiscoveryData.host)
+  let mergedDiscoveryData: DiscoverableData & { host: string } = pick(
+    mainDiscoveryData,
+    keysToCopy
+  ) as DiscoverableData & { host: string }
+  const mergedLists: ProviderList[] = [mainDiscoveryData]
+  if (otherDiscoveryData.length > 0) {
     const otherDiscoveryDataWithMatchingHost = otherDiscoveryData.filter(
       ({ host, source }) => {
         if (boltUrlsHaveSameHost(mainDiscoveryData.host, host)) {
@@ -287,15 +361,10 @@ export async function getAndMergeDiscoveryData({
 
     otherDiscoveryDataWithMatchingHost.forEach(data => {
       authLog(`Merging discovery data from ${data.source} as hosts match`)
-      const currentSSOProviders = mergedDiscoveryData.SSOProviders || []
-      const currentSSOProviderIds = new Set(currentSSOProviders.map(p => p.id))
-      const newSSOProviders = (data.SSOProviders || []).filter(
-        newProvider => !currentSSOProviderIds.has(newProvider.id)
-      )
+      mergedLists.push(data)
       mergedDiscoveryData = {
         ...pick(data, keysToCopy),
-        ...mergedDiscoveryData,
-        SSOProviders: currentSSOProviders.concat(newSSOProviders)
+        ...mergedDiscoveryData
       }
     })
   }
@@ -306,9 +375,23 @@ export async function getAndMergeDiscoveryData({
     (!isAura &&
       parseInt((mergedDiscoveryData.neo4jVersion || '0').charAt(0)) >= 4)
 
-  mergedDiscoveryData.host = generateBoltUrlWithAllowedScheme(
-    mergedDiscoveryData.host
-  )
+  mergedDiscoveryData.host = target
+  // Only lists accepted for this same server are merged; on an id collision the server's own address wins.
+  const { SSOProviders, SSOProvidersFor } = mergedProviders(target, mergedLists)
+  mergedDiscoveryData.SSOProviders = SSOProviders
+  mergedDiscoveryData.SSOProvidersFor = SSOProvidersFor
 
-  return mergedDiscoveryData
+  const hostingHost =
+    discoveryEndpointData &&
+    discoveryEndpointData.status !== FetchError &&
+    discoveryEndpointData.host
+      ? generateBoltUrlWithAllowedScheme(discoveryEndpointData.host)
+      : undefined
+  const hostingServer = hostingHost
+    ? hostingProviders(hostingHost, discoveryEndpointData?.SSOProviders)
+    : undefined
+
+  return hostingServer
+    ? { ...mergedDiscoveryData, hostingServer, providerLists }
+    : { ...mergedDiscoveryData, providerLists }
 }

@@ -24,7 +24,7 @@ import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
 
 /**
- * Server metrics (Operations Manual 2026.10, "Server metrics"): {@code neo4j.dbms.server.threads.jetty.all} and
+ * Server metrics (Operations Manual 2026.11, "Server metrics"): {@code neo4j.dbms.server.threads.jetty.all} and
  * {@code .idle}, the web server's thread pool. With the HTTP connector enabled the pool has threads; with the web
  * server disabled Neo4j's own stand-in reports a pool of zero threads, so the two gauges exist and read zero, and
  * nothing is logged as an error.

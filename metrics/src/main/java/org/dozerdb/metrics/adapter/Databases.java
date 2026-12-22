@@ -36,7 +36,7 @@ public interface Databases {
     StateCounts stateCounts();
 
     /**
-     * The database state counts (Operations Manual 2026.10, "Database state count metrics").
+     * The database state counts (Operations Manual 2026.11, "Database state count metrics").
      *
      * @param hosted the databases that are started
      * @param failed the databases whose last operation failed, or that panicked, and have not been stopped since

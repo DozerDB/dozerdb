@@ -17,7 +17,7 @@
  * You should have received a copy of the GNU General Public License
  * along with this program.  If not, see <http://www.gnu.org/licenses/>.
  */
-import React, { useEffect } from 'react'
+import React from 'react'
 
 import Editor from '../Editor/MainEditor'
 import Stream from '../Stream/Stream'
@@ -28,8 +28,6 @@ import {
   ErrorBanner,
   NotAuthedBanner,
   StyledMain,
-  UdcConsentBanner,
-  UnderlineClickable,
   WarningBanner
 } from './styled'
 import ErrorBoundary from 'browser-components/ErrorBoundary'
@@ -45,11 +43,7 @@ type MainProps = {
   isDatabaseUnavailable: boolean
   errorMessage?: string
   lastConnectionUpdate: number
-  showUdcConsentBanner: boolean
   useDb: string | null
-  dismissConsentBanner: () => void
-  incrementConsentBannerShownCount: () => void
-  openSettingsDrawer: () => void
   trialStatus: TrialStatus
 }
 
@@ -61,38 +55,15 @@ const Main = React.memo(function Main(props: MainProps) {
     connectionState,
     isDatabaseUnavailable,
     errorMessage,
-    showUdcConsentBanner,
     useDb,
-    dismissConsentBanner,
-    incrementConsentBannerShownCount,
-    openSettingsDrawer,
     trialStatus
   } = props
-
-  useEffect(() => {
-    showUdcConsentBanner && incrementConsentBannerShownCount()
-  }, [
-    showUdcConsentBanner /* missing function from dep array but including it causes loop */
-  ])
 
   return (
     <StyledMain data-testid="main">
       <ErrorBoundary>
         <Editor />
       </ErrorBoundary>
-      {showUdcConsentBanner && (
-        <UdcConsentBanner>
-          <span>
-            As a security feature, DozerDB turns off the collection of
-            information on product usage by default. Review your{' '}
-            <UnderlineClickable onClick={openSettingsDrawer}>
-              settings
-            </UnderlineClickable>{' '}
-            at any time.
-          </span>
-          <DismissBanner onClick={dismissConsentBanner} />
-        </UdcConsentBanner>
-      )}
       {useDb && isDatabaseUnavailable && (
         <ErrorBanner>
           {`Database '${useDb}' is unavailable. Run `}

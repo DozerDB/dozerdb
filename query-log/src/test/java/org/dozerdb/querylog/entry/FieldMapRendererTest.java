@@ -19,7 +19,7 @@ import org.junit.jupiter.api.Test;
 
 /**
  * The field map of the JSON layout, one documented shape per test: the keys of Neo4j's query log JSON template as the
- * Operations Manual 2026.10 lists them for {@code type: query}, each present exactly when the entry carries the field.
+ * Operations Manual 2026.11 lists them for {@code type: query}, each present exactly when the entry carries the field.
  * Every example line of the field inventory is checked against the inventory's patterns too, by
  * {@code FieldInventoryTest}.
  */
@@ -234,5 +234,22 @@ class FieldMapRendererTest {
 
     private static List<String> keysOf(Object map) {
         return ((Map<?, ?>) map).keySet().stream().map(String::valueOf).toList();
+    }
+
+    /**
+     * A user name an identity provider supplied may hold a C1 control, a Unicode line or paragraph separator or a
+     * bidirectional control. The log shows each as {@code \}{@code uXXXX}, so the name cannot split or reorder
+     * what an operator reads; every other character is written as it is.
+     */
+    @Test
+    void userNamesWithLineChangingCharactersAreWrittenEscaped() {
+        QueryEntry entry = tomHanksOnBolt()
+                .executingUser("ali\u0085c\u2028e\u202Ex\u200D")
+                .authenticatedUser("ali\u0085c\u2028e\u202Ex\u200D")
+                .build();
+
+        assertThat(FieldMapRenderer.render(entry, AnnotationDataFormat.CYPHER))
+                .containsEntry("executingUser", "ali\\u0085c\\u2028e\\u202ex\u200D")
+                .containsEntry("authenticatedUser", "ali\\u0085c\\u2028e\\u202ex\u200D");
     }
 }

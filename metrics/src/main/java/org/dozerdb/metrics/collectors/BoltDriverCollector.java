@@ -15,7 +15,7 @@ import org.dozerdb.metrics.adapter.BoltMonitors.BoltDriverEvents;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Bolt driver metrics (Operations Manual 2026.10, "Bolt Driver metrics"): the {@code bolt_driver.api.*} rows,
+ * Bolt driver metrics (Operations Manual 2026.11, "Bolt Driver metrics"): the {@code bolt_driver.api.*} rows,
  * global, one per driver API a TELEMETRY message can name. Neo4j fires the events only with
  * {@code server.bolt.telemetry.enabled=true} and only for drivers that send telemetry; the counters are registered
  * regardless and stay at zero otherwise. Each event is one event counter increment on the Bolt worker thread

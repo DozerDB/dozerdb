@@ -31,7 +31,7 @@ import org.neo4j.graphdb.Transaction;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The query routing metrics (Operations Manual 2026.10, "Query routing metrics") as an administrator observes them:
+ * The query routing metrics (Operations Manual 2026.11, "Query routing metrics") as an administrator observes them:
  * {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.dbms.routing.query.count.<location>")}. Neo4j's query router
  * decides where every query sent over Bolt runs; on a single DozerDB instance that is always the local server. The
  * metrics are read through an embedded transaction, which the router never sees.

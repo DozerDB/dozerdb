@@ -35,7 +35,7 @@ import org.neo4j.harness.Neo4j;
 import org.neo4j.harness.Neo4jBuilder;
 
 /**
- * The database operation and state counts (Operations Manual 2026.10, "Database operation count metrics" and
+ * The database operation and state counts (Operations Manual 2026.11, "Database operation count metrics" and
  * "Database state count metrics", both global) as an administrator observes them through
  * {@code CALL dbms.queryJmx(...)} while databases are created, stopped, started and dropped through Cypher on the
  * system database. DozerDB does not accept the {@code WAIT} clause, so the tests poll {@code SHOW DATABASES}. The

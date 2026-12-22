@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.VmPauses;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * JVM pause time metrics (Operations Manual 2026.10, "JVM pause time metrics"): {@code vm.pause_time}, the
+ * JVM pause time metrics (Operations Manual 2026.11, "JVM pause time metrics"): {@code vm.pause_time}, the
  * accumulated milliseconds of the VM pauses Neo4j's own pause monitor detects, global. Nothing in Neo4j keeps that
  * sum, so this is the one JVM metric fed per event: the collector listens to the pause monitor while registered and
  * adds each pause to an event counter. The pause monitor itself is Neo4j's ({@code internal.vm_pause_monitor.*}

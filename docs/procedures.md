@@ -9,7 +9,7 @@ carry the same procedures.
 
 DozerDB is an independent open source project. Neo4j, Inc. has not reviewed or
 endorsed this documentation. The descriptions below are the ones the Neo4j
-Operations Manual **2026.10** gives on its *Procedures* reference page; that page
+Operations Manual **2026.11** gives on its *Built-in procedures* page; that page
 applies to these procedures as it stands.
 
 | Procedure | Mode | Admin only | Description |
@@ -34,14 +34,20 @@ CALL dbms.setConfigValue('db.logs.query.enabled', 'INFO')
 - The change applies to the next query and is lost at the next restart; to keep
   it, write it to `neo4j.conf` as well.
 - An unknown setting, a setting that is not dynamic, or a value the setting does
-  not accept fails with a message that names the setting and the reason, and the
-  configuration is unchanged.
+  not accept fails. With authentication disabled the message names the setting
+  and the reason, and the configuration is unchanged. With authentication
+  enabled the message names the declared setting only (`setting:<name>`, or
+  `setting:unknown` for a name no setting has, which is not repeated). For a
+  value the setting does not accept it gives no reason, does not repeat the
+  value, and says that effects may have occurred: check the setting's current
+  value after such a failure. The call's entry in `security.log` gives the outcome (`REFUSED` with
+  `UNKNOWN` or `NOT_DYNAMIC`, or `FAILED`); see the
+  [security log](security-audit.md).
 - The call works against a user database and against the `system` database, and
   `debug.log` records every change with the calling user.
 - The procedure is marked admin-only, as Neo4j's is: the server refuses a caller
-  whose security context has not been granted admin procedures. DozerDB uses Neo4j
-  Community's security model, in which every authenticated user holds full DBMS
-  rights, so every user who can log in can call it.
+  whose security context has not been granted admin procedures. With native
+  authentication enabled, a reader cannot call it; an administrator can.
 
 In the Docker image, settings passed as `NEO4J_*` environment variables are the
 server's startup configuration; `dbms.setConfigValue` changes the running

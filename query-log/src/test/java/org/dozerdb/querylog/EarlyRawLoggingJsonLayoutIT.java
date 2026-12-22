@@ -119,7 +119,7 @@ class EarlyRawLoggingJsonLayoutIT {
     }
 
     @Test
-    void aQueryThatFailsToParseHasItsRawTextInTheEarlyStartEntryAndNoQueryKeyInTheWithheldFailedEntry() {
+    void aQueryThatFailsToParseHasItsRawTextInTheEarlyStartEntryAndTheWithheldMarkerInTheFailedEntry() {
         String query = "RETURN 'json-withheld-" + UUID.randomUUID() + "' (";
         try (Session session = driver.session()) {
             assertThatThrownBy(() -> session.run(query).consume()).isInstanceOf(ClientException.class);
@@ -133,9 +133,13 @@ class EarlyRawLoggingJsonLayoutIT {
                 "the failed-query entry id=" + id,
                 entry -> entry.path("event").asText().equals("fail")
                         && entry.path("id").asText().equals(id));
-        assertThat(failed.has("query"))
-                .as("the text of a query that could not be parsed is withheld under obfuscate_literals: %s", failed)
+        assertThat(failed.get("query").asText())
+                .as("the text of a statement that could not be obfuscated is withheld: %s", failed)
+                .isEqualTo(WithheldEntryIT.WITHHELD);
+        assertThat(failed.has("stacktrace"))
+                .as("no stack trace quotes the query: %s", failed)
                 .isFalse();
+        assertThat(failed.toString()).doesNotContain(query);
         assertThat(failed.get("database").asText()).isEqualTo("<none>");
         assertThat(failed.get("transactionId").asLong())
                 .as("Neo4j's own value on a query that ended without being bound")

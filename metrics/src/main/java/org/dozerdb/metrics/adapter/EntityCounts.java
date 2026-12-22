@@ -26,13 +26,16 @@ public interface EntityCounts {
     /** The number of relationship type ids generated so far; a type is never removed, so this is the type count. */
     long relationshipTypes();
 
-    /** Node ids in use: the next node id the store would hand out. */
+    /** Node ids in use: the next node id a record-format store would hand out; the node count on a block store. */
     long nodeIdsInUse();
 
-    /** Relationship ids in use: the next relationship id the store would hand out. */
+    /**
+     * Relationship ids in use: the next relationship id a record-format store would hand out; the relationship count
+     * on a block store.
+     */
     long relationshipIdsInUse();
 
-    /** Property record ids in use; the manual notes a block-format store reports -1 here. */
+    /** Property record ids in use on a record-format store; -1 on a block store, as the manual documents. */
     long propertyIdsInUse();
 
     /** Relationship type token ids in use, the same quantity as {@link #relationshipTypes()}. */

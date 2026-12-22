@@ -39,7 +39,6 @@ import { fetchGuideFromAllowlistAction } from 'shared/modules/commands/commandsD
 import { isConnectedAuraHost } from 'shared/modules/connections/connectionsDuck'
 import { getEdition, isEnterprise } from 'shared/modules/dbMeta/dbMetaDuck'
 import { DARK_THEME } from 'shared/modules/settings/settingsDuck'
-import { LAST_GUIDE_SLIDE } from 'shared/modules/udc/udcDuck'
 import docs, { DocItem, isPlayChapter } from '../../documentation'
 import Docs from '../Docs/Docs'
 import { splitMdSlides } from '../Docs/MD/splitMd'
@@ -56,7 +55,7 @@ const AuraPromotion = () => {
   return (
     <PromotionContainer>
       <AuraPromoLink
-        href="https://neo4j.com/cloud/aura/pricing/?utm_medium=browser&utm_source=ce&utm_campaign=wl_v1"
+        href="https://neo4j.com/cloud/aura/pricing/"
         rel="noreferrer"
         target="_blank"
       >
@@ -110,13 +109,6 @@ export function PlayFrame({
     setAtSlideStart(!hasPrev)
     setAtSlideEnd(!hasNext)
   }
-
-  useEffect(() => {
-    stackIndex !== 0 &&
-      atSlideEnd &&
-      bus &&
-      bus.send(LAST_GUIDE_SLIDE, undefined)
-  }, [stackIndex, bus, atSlideEnd])
 
   useEffect(() => {
     let stillMounted = true

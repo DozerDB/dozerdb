@@ -15,7 +15,7 @@ import org.dozerdb.metrics.adapter.WebServerThreads;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Server metrics (Operations Manual 2026.10, "Server metrics"): {@code server.threads.jetty.all} and
+ * Server metrics (Operations Manual 2026.11, "Server metrics"): {@code server.threads.jetty.all} and
  * {@code server.threads.jetty.idle}, the threads of the web server's pool, global. The web server is resolved when
  * the collector registers; a server with its web server disabled reports a pool of zero threads (Neo4j's own
  * stand-in says so), and a server without any web server component registers neither gauge and logs nothing.

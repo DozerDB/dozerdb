@@ -88,7 +88,7 @@ class DozerDbCompilerFactory(
       if (plannerConfig.planSystemCommands)
         DozerDbAdministrationCommandRuntime(executionEngineProvider(), graph.getDependencyResolver)
       else
-        CommunityRuntimeFactory.getRuntime(cypherRuntime, plannerConfig.useErrorsOverWarnings())
+        DozerDbUserInspectionRuntime.getRuntime(cypherRuntime, plannerConfig.useErrorsOverWarnings())
 
     CypherCurrentCompiler(
       planner,

@@ -26,9 +26,15 @@ import { H3 } from 'browser-components/headers'
 
 const Disconnect = ({
   activeConnectionData,
+  frame,
   isCollapsed,
   isFullscreen
 }: any) => {
+  const ended = frame?.endedSingleSignOn
+  const identityProvider =
+    typeof ended?.identityProvider === 'string'
+      ? ended.identityProvider
+      : 'your identity provider'
   return (
     <FrameBodyTemplate
       isCollapsed={isCollapsed}
@@ -44,6 +50,15 @@ const Disconnect = ({
             <div>
               <H3>Disconnected</H3>
               <Lead>You are disconnected from the server</Lead>
+              {ended && (
+                // A database disconnect is not an identity provider sign-out, and it revokes nothing.
+                <p data-testid="ssoDisconnectNotice">
+                  Browser has forgotten your single sign-on tokens. You are
+                  still signed in at {identityProvider}: sign out there to end
+                  that sign-in. An access token already issued stays valid at
+                  the database until it expires.
+                </p>
+              )}
             </div>
           )}
         </StyledConnectionAside>

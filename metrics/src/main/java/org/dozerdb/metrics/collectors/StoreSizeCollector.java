@@ -14,7 +14,7 @@ import org.dozerdb.metrics.adapter.StoreSize;
 import org.dozerdb.metrics.registry.MetricRegistration;
 
 /**
- * Database store size metrics (Operations Manual 2026.10, "Database store size metrics"): the three
+ * Database store size metrics (Operations Manual 2026.11, "Database store size metrics"): the three
  * {@code store.size.*} gauges of one database, in bytes, read at report time from Neo4j's database size service.
  * Exactly the documented set is emitted: {@code full} (store files and transaction logs, "Renamed in
  * 2025.01" from {@code store.size.total}), {@code database} (store files) and {@code available_reserved}; the

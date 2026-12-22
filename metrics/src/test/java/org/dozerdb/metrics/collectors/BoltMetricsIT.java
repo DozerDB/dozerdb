@@ -13,6 +13,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 import java.util.stream.IntStream;
 import org.dozerdb.metrics.Await;
@@ -29,6 +30,7 @@ import org.neo4j.driver.AuthTokens;
 import org.neo4j.driver.Driver;
 import org.neo4j.driver.GraphDatabase;
 import org.neo4j.driver.Session;
+import org.neo4j.driver.SessionConfig;
 import org.neo4j.driver.Transaction;
 import org.neo4j.driver.exceptions.AuthenticationException;
 import org.neo4j.driver.exceptions.ClientException;
@@ -36,7 +38,7 @@ import org.neo4j.graphdb.GraphDatabaseService;
 import org.neo4j.harness.Neo4j;
 
 /**
- * The Bolt metrics (Operations Manual 2026.10, "Bolt metrics") as an administrator observes them:
+ * The Bolt metrics (Operations Manual 2026.11, "Bolt metrics") as an administrator observes them:
  * {@code CALL dbms.queryJmx("neo4j.metrics:name=neo4j.dbms.bolt.<metric>")} after real Bolt traffic from the Neo4j
  * Java driver against a server whose Bolt connector listens on a free port.
  */
@@ -63,6 +65,7 @@ class BoltMetricsIT {
 
     @Test
     void aDriverConnectionIsCountedAsOpenedWhenNegotiatedAndClosedWhenTheDriverCloses() {
+        awaitEveryEarlierConnectionClosed();
         long opened = count("connections_opened");
         long closed = count("connections_closed");
 
@@ -76,13 +79,23 @@ class BoltMetricsIT {
         Await.until("the server counts the closed connection", () -> count("connections_closed") == closed + 1);
     }
 
+    /** The server counts a close after the driver has closed, so an earlier test's connection may still be open. */
+    private static void awaitEveryEarlierConnectionClosed() {
+        Await.until(
+                "every earlier connection is closed", () -> count("connections_opened") == count("connections_closed"));
+    }
+
     /**
      * The driver sends HELLO, LOGON, RUN and PULL for one auto-commit query and GOODBYE on close; every message is
      * received, started and done, and none fails. The exact number depends on the driver, so the test asserts the
-     * three counts move together.
+     * three counts move together. The server counts a message as done after it has written the response, and the
+     * driver may send one more message when it releases the connection, so the test waits until the server has
+     * closed the connection, after which it receives nothing more, and the three counts agree.
      */
     @Test
     void everyMessageOfAQueryIsReceivedStartedAndDone() {
+        awaitEveryEarlierConnectionClosed();
+        long opened = count("connections_opened");
         long received = count("messages_received");
         long started = count("messages_started");
         long done = count("messages_done");
@@ -93,8 +106,13 @@ class BoltMetricsIT {
             session.run("RETURN 1").consume();
         }
 
-        Await.until(
-                "the server has processed every message of the connection", () -> count("messages_done") > done + 3);
+        Await.until("the server has closed the connection and processed every message of it", () -> {
+            long doneMessages = count("messages_done") - done;
+            return count("connections_closed") == opened + 1
+                    && doneMessages > 3
+                    && count("messages_received") - received == doneMessages
+                    && count("messages_started") - started == doneMessages;
+        });
         long receivedMessages = count("messages_received") - received;
         assertThat(receivedMessages).as("HELLO, LOGON, RUN, PULL and GOODBYE").isGreaterThanOrEqualTo(4);
         assertThat(count("messages_started") - started).as("started").isEqualTo(receivedMessages);
@@ -124,26 +142,42 @@ class BoltMetricsIT {
     /**
      * Authentication that fails throws out of the state machine and terminates the connection: that is a failed
      * message. The server runs beside the shared one in the same JVM with authentication enabled, so it needs its
-     * own metric prefix.
+     * own metric prefix, and its counter is read as its administrator reads it: over Bolt, signed in.
      */
     @Test
     void aConnectionWhoseAuthenticationFailsHasAFailedMessage() {
         String prefix = "boltauth";
         String failed = prefix + ".metrics:name=" + prefix + ".dbms.bolt.messages_failed";
+        String password = "bolt-metrics-admin-123";
         try (Neo4j authenticating = MetricsServers.startWithBolt(
                 builder -> builder.withConfig(MetricsSettings.metrics_filter, GlobbingPattern.create("*"))
                         .withConfig(MetricsSettings.metrics_prefix, prefix)
                         .withConfig(GraphDatabaseSettings.auth_enabled, true))) {
-            GraphDatabaseService authenticatingDb = authenticating.defaultDatabaseService();
-            long before = (Long) JmxQueries.attribute(authenticatingDb, failed, "Count");
-
-            try (Driver driver = GraphDatabase.driver(authenticating.boltURI(), AuthTokens.basic("neo4j", "wrong"))) {
-                assertThatThrownBy(driver::verifyConnectivity).isInstanceOf(AuthenticationException.class);
+            try (Driver initial = GraphDatabase.driver(authenticating.boltURI(), AuthTokens.basic("neo4j", "neo4j"));
+                    Session system = initial.session(SessionConfig.forDatabase("system"))) {
+                system.run("ALTER CURRENT USER SET PASSWORD FROM 'neo4j' TO $password", Map.of("password", password))
+                        .consume();
             }
 
-            Await.until(
-                    "the rejected LOGON is counted as failed",
-                    () -> (Long) JmxQueries.attribute(authenticatingDb, failed, "Count") == before + 1);
+            try (Driver administrator =
+                    GraphDatabase.driver(authenticating.boltURI(), AuthTokens.basic("neo4j", password))) {
+                long before = countOverBolt(administrator, failed);
+
+                try (Driver driver =
+                        GraphDatabase.driver(authenticating.boltURI(), AuthTokens.basic("neo4j", "wrong"))) {
+                    assertThatThrownBy(driver::verifyConnectivity).isInstanceOf(AuthenticationException.class);
+                }
+
+                Await.until(
+                        "the rejected LOGON is counted as failed",
+                        () -> countOverBolt(administrator, failed) == before + 1);
+                try (Session session = administrator.session()) {
+                    session.run("RETURN 1").consume();
+                }
+                assertThat(countOverBolt(administrator, failed))
+                        .as("failed after the administrator's own messages")
+                        .isEqualTo(before + 1);
+            }
         }
     }
 
@@ -154,8 +188,7 @@ class BoltMetricsIT {
      */
     @Test
     void aConnectionWithAnOpenTransactionIsRunningAndOneWithoutIsIdle() {
-        Await.until(
-                "every earlier connection is closed", () -> count("connections_opened") == count("connections_closed"));
+        awaitEveryEarlierConnectionClosed();
         assertThat(gauge("connections_running"))
                 .as("running with no connection")
                 .isZero();
@@ -308,6 +341,18 @@ class BoltMetricsIT {
 
     private static Driver driver() {
         return GraphDatabase.driver(neo4j.boltURI(), AuthTokens.none());
+    }
+
+    /** The {@code Count} attribute of one counter MBean, read by a signed-in client with {@code CALL dbms.queryJmx}. */
+    private static long countOverBolt(Driver driver, String objectName) {
+        try (Session session = driver.session()) {
+            return session.run(
+                            "CALL dbms.queryJmx($query) YIELD attributes RETURN attributes.Count.value AS count",
+                            Map.of("query", objectName))
+                    .single()
+                    .get("count")
+                    .asLong();
+        }
     }
 
     /** The {@code Value} attribute of a Bolt gauge, as cypher-shell {@code :sysinfo} reads it. */

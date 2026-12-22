@@ -30,6 +30,17 @@ import {
 import { Connection } from 'shared/modules/connections/connectionsDuck'
 import { BoltConnectionError } from 'services/exceptions'
 
+// Every close starts a new connection epoch: drivers opened in an earlier epoch never become the connection.
+let connectionEpoch = 0
+// The credential the current drivers authenticate with; a request with another one gets new drivers.
+let driversCredential: string | null = null
+
+/** One string per distinct database credential (scheme, principal, secret, realm); kept in memory only. */
+function credentialOf(props: Connection): string {
+  const { scheme, principal, credentials, realm } = buildAuthObj(props)
+  return JSON.stringify([props.host, scheme, principal, credentials, realm])
+}
+
 export const DIRECT_CONNECTION = 'DIRECT_CONNECTION'
 export const ROUTED_WRITE_CONNECTION = 'ROUTED_WRITE_CONNECTION'
 export const ROUTED_READ_CONNECTION = 'ROUTED_READ_CONNECTION'
@@ -113,26 +124,40 @@ export function openConnection(
   opts = {},
   onLostConnection: (error: Error) => void = (): void => undefined
 ): Promise<unknown> {
+  const epoch = connectionEpoch
+  const current = () => epoch === connectionEpoch
   const p = new Promise(async (resolve, reject) => {
     const onConnectFail = (e: Error): void => {
+      if (!current()) return reject(e)
       onLostConnection(e)
       unsetGlobalDrivers()
       reject(e)
     }
-    const driversObj = await buildGlobalDriversObject(
-      props,
-      opts,
-      onConnectFail
-    )
+    let driversObj: Awaited<ReturnType<typeof buildGlobalDriversObject>>
+    let credential: string
+    try {
+      credential = credentialOf(props)
+      driversObj = await buildGlobalDriversObject(props, opts, onConnectFail)
+    } catch (e) {
+      // No credential for this connection (for example, no single sign-on session): nothing was opened.
+      return reject(e)
+    }
     const driver = driversObj.getRoutedDriver()
     const myResolve = (driver: Driver): void => {
+      if (!current()) {
+        // Closed while this connection was being opened: it is not the connection, and its drivers go.
+        driversObj.close()
+        return reject(BoltConnectionError())
+      }
       setGlobalDrivers(driversObj)
+      driversCredential = credential
       resolve(driver)
     }
     const myReject = (err: Error): void => {
+      driversObj.close()
+      if (!current()) return reject(err)
       onLostConnection(err)
       unsetGlobalDrivers()
-      driversObj.close()
       reject(err)
     }
     validateConnection(driver, myResolve, myReject)
@@ -141,6 +166,8 @@ export function openConnection(
 }
 
 export const closeGlobalConnection = (): void => {
+  connectionEpoch++
+  driversCredential = null
   const globalDrivers = getGlobalDrivers()
   if (globalDrivers) {
     globalDrivers.close()
@@ -148,11 +175,24 @@ export const closeGlobalConnection = (): void => {
   }
 }
 
+/**
+ * A Cypher worker's connection for a request: its drivers are reused only for the credential they were opened
+ * with. A request with another one (a renewed access token, another user) closes them and opens new drivers, so
+ * a worker never runs a request with an earlier or another identity's credential.
+ */
 export const ensureConnection = (
   props: Connection,
   opts: Record<string, unknown>,
   onLostConnection: () => void
 ): Promise<unknown> => {
+  let credential: string | null = null
+  try {
+    credential = credentialOf(props)
+  } catch {
+    // No usable credential: no drivers are kept, and opening below refuses with the reason.
+  }
+  if (getGlobalDrivers() && (!credential || driversCredential !== credential))
+    closeGlobalConnection()
   const session = getGlobalDrivers()
     ?.getDirectDriver()
     ?.session({ defaultAccessMode: neo4j.session.READ })

@@ -25,7 +25,7 @@ import org.neo4j.harness.Neo4j;
 
 /**
  * The metrics settings as an administrator sees them in {@code SHOW SETTINGS} on a running server: the same keys,
- * defaults and rendering as the Neo4j Operations Manual 2026.10 configuration settings reference. The expected values
+ * defaults and rendering as the Neo4j Operations Manual 2026.11 configuration settings reference. The expected values
  * are copied from that reference, not derived from the code. How a value resolves against
  * {@code server.default_listen_address} is observed on servers started with those settings.
  */

@@ -1,5 +1,5 @@
 """Environment-variable mapping, Prometheus settings, neo4j.conf parsing, the startup banner and dbms.components
-assertions and the dbms.setConfigValue probe of scripts/smoke.py."""
+assertions, the dbms.setConfigValue probe and the docker stop assertion of scripts/smoke.py."""
 import importlib.util
 import pathlib
 import sys
@@ -145,6 +145,24 @@ class StartupBannerTests(unittest.TestCase):
         self.assertIn('is missing from the core JAR', problem)
 
 
+class DiscoveryTests(unittest.TestCase):
+    """GET / names DozerDB as the edition, at the upstream Neo4j version."""
+
+    DOCUMENT = {'bolt_direct': 'bolt://localhost:7687', 'neo4j_version': '2026.10.1', 'neo4j_edition': 'DozerDB'}
+
+    def test_dozerdb_at_the_tag_passes(self):
+        self.assertIsNone(smoke.discovery_problem(self.DOCUMENT, '2026.10.1'))
+
+    def test_another_edition_or_version_or_a_missing_key_fails_naming_both(self):
+        for changed in ({'neo4j_edition': 'enterprise'}, {'neo4j_edition': 'dozerdb'}, {'neo4j_edition': None},
+                        {'neo4j_version': '2026.10.0'}):
+            with self.subTest(changed=changed):
+                problem = smoke.discovery_problem({**self.DOCUMENT, **changed}, '2026.10.1')
+                self.assertIn("'neo4j_edition': 'DozerDB'", problem)
+                self.assertIn(str(next(iter(changed.values()))), problem)
+        self.assertIsNotNone(smoke.discovery_problem({}, '2026.10.1'))
+
+
 class ComponentsTests(unittest.TestCase):
     """CALL dbms.components() returns Neo4j's own rows on every line: the Neo4j Kernel row at the upstream tag, Cypher
     rows with no edition (their versions are not asserted), and nothing DozerDB adds."""
@@ -183,6 +201,91 @@ class ComponentsTests(unittest.TestCase):
                   'data': [{'row': ['Neo4j Kernel', ['2026.10.1'], 'enterprise'], 'meta': [None, None, None]},
                            {'row': ['Cypher', ['5', '25'], ''], 'meta': [None, None, None]}]}
         self.assertEqual(smoke.component_rows(result), [self.KERNEL, ['Cypher', ['5', '25'], '']])
+
+
+class DockerStopTests(unittest.TestCase):
+    """A container stopped with docker stop and Docker's default grace ends as a server that finished its shutdown:
+    exit code 0 (the server's SIGTERM handler exits with 0) and Stopped. logged after the last Stopping..."""
+
+    STARTED = '2026-11-20 02:27:15.100+0000 INFO  Started.\n'
+    STOPPING = ('2026-11-20 02:27:19.700+0000 INFO  Neo4j Server shutdown initiated by request\n'
+                '2026-11-20 02:27:19.700+0000 INFO  Stopping...\n')
+    STOPPED = '2026-11-20 02:27:19.900+0000 INFO  Stopped.\n'
+
+    def test_the_grace_is_dockers_documented_default(self):
+        self.assertEqual(smoke.DOCKER_STOP_GRACE, 10)
+
+    def test_a_complete_shutdown_with_exit_code_0_passes(self):
+        self.assertIsNone(smoke.stop_problem(0, self.STARTED + self.STOPPING + self.STOPPED))
+
+    def test_a_kill_after_the_grace_fails_naming_the_exit_code_and_the_grace(self):
+        problem = smoke.stop_problem(137, self.STARTED + self.STOPPING)
+        self.assertIn('exit code 137', problem)
+        self.assertIn('killed after the 10 s grace', problem)
+
+    def test_any_other_exit_code_fails(self):
+        for code in (1, 143):
+            with self.subTest(code=code):
+                self.assertIn(f'exit code {code}', smoke.stop_problem(code, self.STARTED + self.STOPPING + self.STOPPED))
+
+    def test_a_shutdown_that_never_logged_stopped_fails(self):
+        self.assertIn('no Stopped. after Stopping...', smoke.stop_problem(0, self.STARTED + self.STOPPING))
+
+    def test_a_stopped_line_of_an_earlier_stop_does_not_count(self):
+        log = self.STARTED + self.STOPPING + self.STOPPED + self.STARTED + self.STOPPING
+        self.assertIn('no Stopped. after Stopping...', smoke.stop_problem(0, log))
+
+    def test_a_log_without_any_shutdown_fails(self):
+        self.assertIn('no Stopping...', smoke.stop_problem(0, self.STARTED))
+
+    def test_a_stopped_line_without_the_log_prefix_does_not_count(self):
+        self.assertIn('no Stopped. after Stopping...', smoke.stop_problem(0, self.STARTED + self.STOPPING + 'Stopped.\n'))
+
+
+class BaselineDefaultsTests(unittest.TestCase):
+    """Fleet management is off by default on the calendar line with none of its procedures, and a new database
+    has the default store format of the line's Neo4j tag."""
+
+    def test_fleet_management_off_without_its_procedures_passes(self):
+        self.assertIsNone(smoke.fleet_problem('calendar', [['dbms.fleet_manager.enabled', 'false']], []))
+
+    def test_fleet_management_on_fails_naming_the_value(self):
+        problem = smoke.fleet_problem('calendar', [['dbms.fleet_manager.enabled', 'true']], [])
+        self.assertIn("dbms.fleet_manager.enabled is 'true'", problem)
+
+    def test_a_missing_setting_fails_on_the_calendar_line(self):
+        self.assertIn('not declared', smoke.fleet_problem('calendar', [], []))
+
+    def test_a_listed_fleet_procedure_fails_naming_it(self):
+        problem = smoke.fleet_problem('calendar', [['dbms.fleet_manager.enabled', 'false']],
+                                      [['fleetManagement.registerToken']])
+        self.assertIn('fleetManagement.registerToken', problem)
+
+    def test_the_lts_line_has_no_fleet_management_to_check(self):
+        self.assertIsNone(smoke.fleet_problem('lts', [], []))
+
+    def test_a_block_store_passes_from_neo4j_2026_11(self):
+        self.assertIsNone(smoke.store_format_problem('migrationa', 'block-block-1.1', '2026.11.0'))
+        self.assertIsNone(smoke.store_format_problem('migrationa', 'block-block-1.1', '2027.01.0'))
+
+    def test_an_aligned_or_missing_store_fails_naming_it_from_neo4j_2026_11(self):
+        self.assertIn("'record-aligned-1.1'",
+                      smoke.store_format_problem('migrationa', 'record-aligned-1.1', '2026.11.0'))
+        self.assertIn('None', smoke.store_format_problem('migrationa', None, '2026.11.0'))
+
+    def test_before_neo4j_2026_11_and_on_5_26_a_new_store_is_aligned(self):
+        self.assertIsNone(smoke.store_format_problem('migrationa', 'record-aligned-1.1', '2026.10.2'))
+        self.assertIsNone(smoke.store_format_problem('migrationa', 'record-aligned-1.1', '5.26.35'))
+        self.assertIn("'block-block-1.1'", smoke.store_format_problem('migrationa', 'block-block-1.1', '5.26.35'))
+
+
+class TelemetryTests(unittest.TestCase):
+    def test_telemetry_off_passes_and_on_or_missing_fails_naming_it(self):
+        self.assertIsNone(smoke.reporting_problem([['client.allow_telemetry', 'false'],
+                                                   ['dbms.usage_report.enabled', 'false']]))
+        self.assertIn("dbms.usage_report.enabled is 'true'", smoke.reporting_problem(
+            [['client.allow_telemetry', 'false'], ['dbms.usage_report.enabled', 'true']]))
+        self.assertIn('client.allow_telemetry is None', smoke.reporting_problem([['dbms.usage_report.enabled', 'false']]))
 
 
 if __name__ == '__main__':

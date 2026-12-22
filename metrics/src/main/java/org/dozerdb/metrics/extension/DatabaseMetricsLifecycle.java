@@ -21,7 +21,7 @@ import org.dozerdb.metrics.registry.ServerMetricRegistry;
 
 /**
  * Creates a database's metrics when the database starts and retires them when it stops or is dropped: "database
- * metrics are only available during the lifetime of the database" (Operations Manual 2026.10). It is driven by the
+ * metrics are only available during the lifetime of the database" (Operations Manual 2026.11). It is driven by the
  * server's database events from the global extension, never by a database-scoped extension, because the offline
  * tools load those too. Databases already started when the listener is added (the system database may be) are
  * registered right after it; a database both announced and listed is registered once, and a start event always

@@ -31,7 +31,7 @@ import org.neo4j.harness.Neo4j;
 import org.neo4j.io.ByteUnit;
 
 /**
- * The page cache metrics (Operations Manual 2026.10, "Database page cache metrics", global despite the heading)
+ * The page cache metrics (Operations Manual 2026.11, "Database page cache metrics", global despite the heading)
  * as an administrator observes them: {@code CALL dbms.queryJmx("pagecache.metrics:name=pagecache.dbms.page_cache.<metric>")}.
  * The server's page cache is a few megabytes, so writing more data than it holds evicts and flushes pages and
  * reading the data back faults them in again; a checkpoint is scheduled after every transaction because Community
